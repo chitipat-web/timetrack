@@ -5247,10 +5247,11 @@ function fmtHM(totalMin){
   const [h,n]=_hmParts(totalMin), u=t=>`<small style="font-size:.55em">${t}</small>`;
   return `<span style="white-space:nowrap">${h?h+u(' ชม.'):''}${h&&n?' ':''}${n||!h?n+u(' นาที'):''}</span>`;
 }
-function fmtHMt(totalMin){
-  const [h,n]=_hmParts(totalMin);
-  return h&&n?`${h} ชม. ${n} นาที`:h?`${h} ชม.`:`${n} นาที`;
+function fmtHMt(totalMin){   // the spaces are no-break spaces: "243 ชม. 50 / นาที" never splits across two lines
+  const [h,n]=_hmParts(totalMin), S='\u00A0';
+  return h&&n?`${h}${S}ชม.${S}${n}${S}นาที`:h?`${h}${S}ชม.`:`${n}${S}นาที`;
 }
+function fmtHMx(totalMin){ return fmtHMt(totalMin).replace(/\u00A0/g,' '); }   // for Excel / CSV files: ordinary spaces
 // v255: Chart.js options for a chart whose data are hours — y-axis ticks and
 // tooltips show hours + minutes (fmtHMt). Copies cfg so shared cfg objects are not mutated.
 function hmChartOpts(cfg){
@@ -7968,7 +7969,7 @@ function exportXLSX(){
       data.push([
         dateStr, dayNames[d.getDay()],
         r.checkIn||'', r.checkOut||'',
-        fmtHMt(rawH*60), fmtHMt(otH*60),
+        fmtHMx(rawH*60), fmtHMx(otH*60),
         r.isLate?'สาย':'ตรงเวลา', r.note||''
       ]);
       rowCount++;
@@ -7978,7 +7979,7 @@ function exportXLSX(){
   const totalH=mr.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
   const totalOT=mr.reduce((s,r)=>s+(r.otMin||0),0);
   data.push([]);
-  data.push(['สรุป','','','รวม', fmtHMt(totalH*60), fmtHMt(totalOT),'','']);
+  data.push(['สรุป','','','รวม', fmtHMx(totalH*60), fmtHMx(totalOT),'','']);
   const sal=getSalInput(month,year);
   if(sal){
     const ph = getPayCfg(year,month).rate;   // v266: base rate of the pay formula (v359: that month's)
@@ -8026,12 +8027,12 @@ function exportCSV(){
     rs.forEach(r=>{
       const rawH=r.checkOut?calcHours(r.checkIn,r.checkOut):0;
       const otH=(r.otMin||0)/60;
-      csv+=`${dateStr},${dayNames[d.getDay()]},${r.checkIn},${r.checkOut||''},${fmtHMt(rawH*60)},${fmtHMt(otH*60)},${r.isLate?'สาย':'ตรงเวลา'},"${String(r.note||'').replace(/"/g,'""').replace(/[\r\n]+/g,' ')}"\n`;
+      csv+=`${dateStr},${dayNames[d.getDay()]},${r.checkIn},${r.checkOut||''},${fmtHMx(rawH*60)},${fmtHMx(otH*60)},${r.isLate?'สาย':'ตรงเวลา'},"${String(r.note||'').replace(/"/g,'""').replace(/[\r\n]+/g,' ')}"\n`;
     });
   });
   const totalH=mr.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
   const totalOT=mr.reduce((s,r)=>s+(r.otMin||0),0);
-  csv+=`\nสรุป,,,,${fmtHMt(totalH*60)},${fmtHMt(totalOT)},,\n`;
+  csv+=`\nสรุป,,,,${fmtHMx(totalH*60)},${fmtHMx(totalOT)},,\n`;
   const sal=getSalInput(month,year);
   if(sal){const ph=getPayCfg(year,month).rate;csv+=`เงินเดือน (₪),,,,${parseFloat(sal)},,\nค่าแรง/ชม. (₪),,,,${ph.toFixed(2)},,\n`}   // v265: no thousands comma — it split the CSV cell
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
@@ -11123,7 +11124,7 @@ function animateStatsIn(container) {
   if (!container) return;
   container.querySelectorAll('.stat-val, .week-stat-val, .sum-val, .summary-num').forEach(el => {
     const txt = (el.textContent || '').trim();
-    if (/\dช/.test(txt)) return; // v254: hours+minutes value — not a plain number
+    if (/\dช|\d\s*(?:ชม\.|นาที)/.test(txt)) return; // v254: hours+minutes value — not a plain number (v439: "10 ชม. 7 นาที" too)
     const num = parseFloat(txt.replace(/,/g, ''));
     if (!isNaN(num) && num !== 0 && num < 100000) {
       const dec = (txt.includes('.')) ? (txt.split('.')[1].length) : 0;
@@ -24085,10 +24086,10 @@ html.vt-back::view-transition-new(rudy-page){ animation-name:vtInB; }
     out.push('<div class="wr-img-w">' + (I.robot ? '<img class="wr-img" src="' + I.robot + '" alt="">' : '<div style="font-size:96px">🤖</div>') + '</div>'
       + '<div class="wr-k">สรุปเดือนของคุณ</div><div class="wr-big" style="font-size:52px">' + esc(lbl) + '</div>'
       + '<div class="wr-s">' + esc((curUser && curUser.name) || '') + '</div><div class="wr-fun">แตะเพื่อดูต่อ ›</div>');
-    out.push('<div class="wr-k">เดือนนี้คุณทำงาน</div><div class="wr-big"><span data-cnt="' + H.h + '">0</span><small>ชม.</small> ' + ('0' + H.m).slice(-2) + '<small>น.</small></div>'
+    out.push('<div class="wr-k">เดือนนี้คุณทำงาน</div><div class="wr-big"><span data-cnt="' + H.h + '">0</span><small> ชม.</small>' + (H.m ? ' ' + H.m + '<small> นาที</small>' : '') + '</div>'
       + '<div class="wr-s">ใน ' + W.days + ' วันทำงาน</div>' + (movies > 0 ? '<div class="wr-fun">เท่ากับดูหนังยาว ' + movies + ' เรื่อง 🎬</div>' : ''));
     out.push(W.otMin > 0
-      ? '<div class="wr-k">ชั่วโมง OT ทั้งเดือน</div><div class="wr-big"><span data-cnt="' + O.h + '">0</span><small>ชม.</small> ' + ('0' + O.m).slice(-2) + '<small>น.</small></div>'
+      ? '<div class="wr-k">ชั่วโมง OT ทั้งเดือน</div><div class="wr-big"><span data-cnt="' + O.h + '">0</span><small> ชม.</small>' + (O.m ? ' ' + O.m + '<small> นาที</small>' : '') + '</div>'
         + '<div class="wr-s">วันที่ OT เยอะสุด: ' + esc(dd(W.maxOT.d)) + ' (' + (typeof fmtHMt === 'function' ? fmtHMt(W.maxOT.min) : Math.round(W.maxOT.min) + ' นาที') + ')</div><div class="wr-fun">ขยันสุดๆ 💪</div>'
       : '<div class="wr-k">ชั่วโมง OT ทั้งเดือน</div><div class="wr-big">0</div><div class="wr-s">กลับบ้านตรงเวลาทุกวัน</div><div class="wr-fun">สมดุลชีวิตดีมาก 👏</div>');
     var C = 2 * Math.PI * 80;
@@ -24285,7 +24286,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
 .progress-ring-wrap{ gap:18px; justify-content:flex-start !important; padding:0 4px; }
 .progress-ring-wrap .progress-ring{ width:116px; height:116px; flex:none; }
 .progress-ring-wrap .progress-info{ flex:1; min-width:0; margin-top:0; gap:8px; }
-.progress-ring-wrap .progress-info-row{ gap:8px; font-size:13px; }
+.progress-ring-wrap .progress-info-row{ gap:0 8px; font-size:13px; flex-wrap:wrap; }   /* v439: a long value wraps under its label (320 pt) */
 .progress-ring-wrap .progress-info-val{ white-space:nowrap; }
 /* 3) today's open session: live "ตอนนี้" + numbered chip */
 .rec-now{ color:var(--sys-green, #1FA35A); font-weight:700; }
