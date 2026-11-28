@@ -8041,7 +8041,6 @@ function exportPDF(){
   const month=parseInt(document.getElementById('stat-month').value);
   const year=parseInt(document.getElementById('stat-year').value);
   const mons=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  const dayNames=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
   const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1});
   const comp=mr.filter(r=>r.checkOut);
   const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
@@ -8052,48 +8051,56 @@ function exportPDF(){
   const sal=getSalInput(month,year);
   const perH=getPayCfg(year,month).rate.toFixed(2);   // v266: base rate of the pay formula (v359: that month's)
 
-  // Build print window
-  const rows=Object.keys(byDate).sort().map(date=>{
-    const rs=byDate[date];
-    const d=new Date(date+'T00:00:00');
-    const [y,m,dd]=date.split('-');
-    const h=rs.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
-    const ot=rs.reduce((s,r)=>s+(r.otMin||0),0);
-    const late=rs.some(r=>r.isLate);
-    return `<tr>
-      <td>${parseInt(dd)}/${parseInt(m)}/${parseInt(y)+543}</td>
-      <td>${dayNames[d.getDay()]}</td>
-      <td>${rs[0].checkIn||'-'}</td>
-      <td>${rs[rs.length-1].checkOut||'...'}</td>
-      <td style="text-align:center">${fmtHMt(h*60)}</td>
-      <td style="text-align:center">${fmtHMt(ot)}</td>
-      <td style="text-align:center;color:${late?'#e53e3e':'#38a169'}">${late?'สาย':'ตรงเวลา'}</td>
-    </tr>`;
-  }).join('');
-
-  // v435: the report opens inside the app, in a full-screen sheet with ✕ ปิด. It used to open with window.open(): an
-  // iPhone home-screen app has no address bar or back button, so that new window could only be left by quitting the app.
-  // (The old window's style sheet had also carried a stray copy of the old splash screen's CSS.)
-  const body=`<div class="rpt-h1">📊 รายงานเวลาทำงาน</div>
-    <div class="rpt-h2">👤 ${escHtml(curUser.name)} &nbsp;|&nbsp; ${escHtml(curUser.dept||'')} &nbsp;|&nbsp; ${mons[month]} ${year+543}</div>
-    <div class="rpt-sum">
-      <div class="rpt-box"><div class="rpt-val">${days}</div><div class="rpt-lbl">วันที่มา</div></div>
-      <div class="rpt-box"><div class="rpt-val">${fmtHMt(totalH*60)}</div><div class="rpt-lbl">ชม.รวม</div></div>
-      <div class="rpt-box"><div class="rpt-val">${fmtHMt(totalOT)}</div><div class="rpt-lbl">ชม.โอที</div></div>
-      <div class="rpt-box"><div class="rpt-val">${lateCount}</div><div class="rpt-lbl">ครั้งสาย</div></div>
+  // v436: every day of the month up to today, so days off and missed days are in the record too (the reason noted for
+  // a missed day follows "ขาด"); only exceptions go in หมายเหตุ; columns sized to fit a 320 pt screen (v435's table needed
+  // ~361 px: on a 375 pt phone it scrolled sideways and the dates were cut off); signature lines; one A4 page.
+  const p2=n=>String(n).padStart(2,'0'), DN=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'], MS=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const today=todayStr(), hol=getHolidays(), A=window.rudyAbsence||null;
+  let D={has:{},first:''}, am={}; try{ if(A){ D=A.days(curUser.id); am=A.map(curUser.id); } }catch(e){}
+  let absent=0; const rows=[];
+  for(let d=1, n=new Date(year,month+1,0).getDate(); d<=n; d++){
+    const ds=`${year}-${p2(month+1)}-${p2(d)}`; if(ds>today && !byDate[ds]) continue;
+    if(D.first && ds<D.first && !byDate[ds]) continue;                     // before this person's first record
+    const dw=new Date(ds+'T12:00:00').getDay(), day=`${d} ${DN[dw]}`;
+    const rs=(byDate[ds]||[]).slice().sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
+    if(rs.length){
+      const h=rs.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
+      const ot=rs.filter(r=>r.checkOut).reduce((s,r)=>s+(r.otMin||0),0), late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
+      const note=[late?'<span class="late">สาย</span>':'', out?'':(ds===today?'กำลังทำงาน':'ยังไม่ออก')].filter(Boolean).join(' · ');
+      rows.push(`<tr><td>${day}</td><td>${rs[0].checkIn||'—'}</td><td>${out||'—'}</td><td class="n">${fmtHMt(h*60)}</td><td class="n">${ot?fmtHMt(ot):'—'}</td><td class="note">${note}</td></tr>`);
+    } else if(hol[ds]){
+      rows.push(`<tr class="off"><td>${day}</td><td colspan="4"></td><td class="note">วันหยุด${hol[ds]!=='วันหยุด'?' · '+escHtml(hol[ds]):''}</td></tr>`);
+    } else if(dw===6){
+      rows.push(`<tr class="off"><td>${day}</td><td colspan="4"></td><td class="note">หยุด</td></tr>`);
+    } else {
+      let miss=false; try{ miss=!!(A&&A.isMissed(ds,D,hol,today)); }catch(e){}
+      if(!miss) continue;
+      absent++;
+      let why=''; try{ const e=A.why(am,ds), r=e&&A.reason(e.r); if(r) why=' · '+r.l+(e.t?` (${escHtml(e.t)})`:''); }catch(e){}
+      rows.push(`<tr class="abs"><td>${day}</td><td colspan="4"></td><td class="note">ขาด${why}</td></tr>`);
+    }
+  }
+  const [ty,tm,td]=today.split('-').map(Number);
+  const body=`<div class="rpt-head">
+      <div><div class="rpt-title">รายงานเวลาทำงาน</div><div class="rpt-period">ประจำเดือน ${mons[month]} ${year+543}</div></div>
+      <div class="rpt-brand">RUDY<small>พิมพ์ ${td} ${MS[tm-1]} ${ty+543} ${nowStr()}</small></div>
     </div>
-    ${sal?`<div class="rpt-pay"><div><span>เงินเดือน:</span> <strong>₪${parseFloat(sal).toLocaleString('th-TH')}</strong></div><div><span>ค่าแรง/ชม.:</span> <strong>₪${perH}</strong></div></div>`:''}
-    <div class="rpt-tw"><table>
-      <thead><tr><th>วันที่</th><th>วัน</th><th>เข้างาน</th><th>ออกงาน</th><th>ชม.</th><th>โอที</th><th>สถานะ</th></tr></thead>
-      <tbody>${rows}</tbody>
-      <tfoot><tr class="rpt-tot">
-        <td colspan="4">รวม</td>
-        <td style="text-align:center">${fmtHMt(totalH*60)}</td>
-        <td style="text-align:center">${fmtHMt(totalOT)}</td>
-        <td></td>
-      </tr></tfoot>
-    </table></div>
-    <div class="rpt-foot">สร้างโดย RUDY &nbsp;|&nbsp; ${new Date().toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'})}</div>`;
+    <dl class="rpt-who"><dt>ชื่อ</dt><dd>${escHtml(curUser.name)}</dd><dt>แผนก</dt><dd>${escHtml(curUser.dept||'—')}</dd>${sal?`<dt>เงินเดือน</dt><dd>₪${parseFloat(sal).toLocaleString('th-TH')}</dd><dt>ค่าแรง/ชม.</dt><dd>₪${perH}</dd>`:''}</dl>
+    <div class="rpt-kpi">
+      <div class="rpt-k big"><b>${fmtHMt(totalH*60)}</b><span>ชั่วโมงรวม</span></div>
+      <div class="rpt-k big"><b>${fmtHMt(totalOT)}</b><span>OT</span></div>
+      <div class="rpt-k"><b>${days}</b><span>วันทำงาน</span></div>
+      <div class="rpt-k${lateCount?' bad':''}"><b>${lateCount}</b><span>มาสาย (วัน)</span></div>
+      <div class="rpt-k${absent?' bad':''}"><b>${absent}</b><span>ขาด (วัน)</span></div>
+    </div>
+    <table class="rpt-t"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col></colgroup>
+      <thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชั่วโมง</th><th class="n">OT</th><th>หมายเหตุ</th></tr></thead>
+      <tbody>${rows.join('')||'<tr><td colspan="6" class="note">ไม่มีข้อมูลในเดือนนี้</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="3">รวม ${days} วัน</td><td class="n">${fmtHMt(totalH*60)}</td><td class="n">${fmtHMt(totalOT)}</td><td></td></tr></tfoot>
+    </table>
+    <div class="rpt-sign"><div>ลงชื่อพนักงาน<small>วันที่ ........................</small></div><div>ลงชื่อผู้ตรวจสอบ<small>วันที่ ........................</small></div></div>`;
+  // v435: shown inside the app, in a full-screen sheet with ✕ ปิด. It used to open with window.open(): an iPhone home-screen
+  // app has no address bar or back button, so that new window could only be left by quitting the app.
   showReport(`รายงาน ${curUser.name} ${mons[month]} ${year+543}`, body);
 }
 // v435: a printable report in a full-screen sheet inside the app — ✕ ปิด (or Esc) goes back, 🖨️ prints or saves a PDF
@@ -11348,7 +11355,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v435';
+const APP_VERSION = 'v436';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -27212,24 +27219,39 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
 #rpt-ov .rpt-close{ border:1px solid var(--glass-stroke); background:var(--glass-3); color:var(--ink); }
 #rpt-ov .rpt-print{ border:0; background:#2b6cb0; color:#fff; }
 #rpt-ov .rpt-page{ max-width:800px; margin:14px auto calc(env(safe-area-inset-bottom, 0px) + 28px); padding:22px 14px; box-sizing:border-box;
-  background:#fff; color:#1a202c; border-radius:14px; box-shadow:0 6px 24px rgba(0,0,0,.16); font-family:'Sarabun',-apple-system,sans-serif; font-size:13px; line-height:1.45; }
+  background:#fff; color:#111827; border-radius:14px; box-shadow:0 6px 24px rgba(0,0,0,.16); font-family:'Sarabun',-apple-system,sans-serif; font-size:12.5px; line-height:1.45; }
 @media (min-width:600px){ #rpt-ov .rpt-page{ padding:28px 24px; } }
-#rpt-ov .rpt-h1{ font-size:20px; font-weight:700; color:#2b6cb0; margin:0 0 4px; }
-#rpt-ov .rpt-h2{ font-size:14px; font-weight:400; color:#718096; margin:0 0 18px; }
-#rpt-ov .rpt-sum{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:18px; }
-#rpt-ov .rpt-box{ background:#ebf8ff; border:1px solid #bee3f8; border-radius:8px; padding:10px 4px; text-align:center; }
-#rpt-ov .rpt-val{ font-size:20px; font-weight:700; color:#2b6cb0; white-space:nowrap; }
-#rpt-ov .rpt-lbl{ font-size:11px; color:#718096; margin-top:2px; }
-#rpt-ov .rpt-pay{ display:flex; flex-wrap:wrap; gap:8px 24px; margin-bottom:18px; padding:12px; border-radius:8px; background:#f0fff4; border:1px solid #9ae6b4; color:#1a202c; }
-#rpt-ov .rpt-pay span{ color:#718096; }
-#rpt-ov .rpt-tw{ overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:18px; }
-#rpt-ov table{ width:100%; border-collapse:collapse; }
-#rpt-ov th{ background:#2b6cb0; color:#fff; padding:8px 8px; text-align:left; font-size:12px; font-weight:700; white-space:nowrap; }
-#rpt-ov td{ padding:7px 8px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#1a202c; white-space:nowrap; }
-#rpt-ov tbody tr:nth-child(even){ background:#f7fafc; }
-#rpt-ov tr.rpt-tot{ background:#ebf8ff; font-weight:700; }
-#rpt-ov .rpt-foot{ text-align:center; font-size:11px; color:#a0aec0; margin-top:18px; border-top:1px solid #e2e8f0; padding-top:12px; }
-@media (max-width:400px){ #rpt-ov th, #rpt-ov td{ padding-left:5px; padding-right:5px; font-size:11px; } #rpt-ov .rpt-val{ font-size:17px; } }
+/* v436 — the report content: plain paper (navy rule under the title, one box of totals, every day of the month with only
+   the exceptions in หมายเหตุ, signature lines). Fixed column widths fit a 320 pt screen with nothing cut and no sideways scroll. */
+#rpt-ov .rpt-head{ display:flex; justify-content:space-between; align-items:flex-end; gap:12px; padding-bottom:10px; border-bottom:2px solid #1e3a8a; }
+#rpt-ov .rpt-title{ font-size:19px; font-weight:700; letter-spacing:-.01em; }
+#rpt-ov .rpt-period{ font-size:13px; color:#4b5563; margin-top:2px; }
+#rpt-ov .rpt-brand{ font-size:12px; font-weight:800; letter-spacing:.18em; color:#1e3a8a; text-align:right; }
+#rpt-ov .rpt-brand small{ display:block; margin-top:2px; font-size:10px; font-weight:400; letter-spacing:0; color:#9ca3af; white-space:nowrap; }
+#rpt-ov .rpt-who{ display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:12px 0 14px; font-size:13px; }
+#rpt-ov .rpt-who dt{ color:#6b7280; }
+#rpt-ov .rpt-who dd{ margin:0; font-weight:600; overflow-wrap:anywhere; }
+#rpt-ov .rpt-kpi{ display:grid; grid-template-columns:repeat(6,1fr); border:1px solid #e5e7eb; border-radius:10px; overflow:hidden; margin-bottom:16px; }
+#rpt-ov .rpt-k{ grid-column:span 2; padding:9px 10px; border-right:1px solid #e5e7eb; border-bottom:1px solid #e5e7eb; margin:0 -1px -1px 0; }
+#rpt-ov .rpt-k.big{ grid-column:span 3; }
+#rpt-ov .rpt-k b{ display:block; font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#rpt-ov .rpt-k.big b{ font-size:19px; }
+#rpt-ov .rpt-k span{ font-size:11px; color:#6b7280; }
+#rpt-ov .rpt-k.bad b{ color:#b91c1c; }
+#rpt-ov table.rpt-t{ width:100%; table-layout:fixed; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+#rpt-ov .rpt-t col.c1{ width:16%; } #rpt-ov .rpt-t col.c2, #rpt-ov .rpt-t col.c3{ width:13%; } #rpt-ov .rpt-t col.c4{ width:20%; } #rpt-ov .rpt-t col.c5{ width:17%; }
+#rpt-ov .rpt-t th{ font-size:11px; font-weight:600; color:#374151; text-align:left; padding:7px 4px; background:#f3f4f6; border-bottom:1.5px solid #9ca3af; white-space:nowrap; }
+#rpt-ov .rpt-t td{ padding:6px 4px; border-bottom:1px solid #eef0f3; font-size:12px; color:#111827; vertical-align:top; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#rpt-ov .rpt-t .n{ text-align:right; }
+#rpt-ov .rpt-t tbody tr:nth-child(even){ background:#f7fafc; }
+#rpt-ov .rpt-t td.note{ white-space:normal; overflow-wrap:anywhere; font-size:11.5px; }
+#rpt-ov .rpt-t tr.off td{ color:#9ca3af; }
+#rpt-ov .rpt-t tr.abs td{ background:#fef2f2; }
+#rpt-ov .rpt-t .late, #rpt-ov .rpt-t tr.abs td.note{ color:#b91c1c; font-weight:600; }
+#rpt-ov .rpt-t tfoot td{ font-weight:700; border-top:2px solid #111827; border-bottom:0; padding-top:8px; overflow:visible; }
+#rpt-ov .rpt-sign{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:44px; font-size:12px; color:#374151; text-align:center; }
+#rpt-ov .rpt-sign div{ border-top:1px solid #9ca3af; padding-top:6px; }
+#rpt-ov .rpt-sign small{ display:block; color:#9ca3af; margin-top:2px; }
 /* printing while the report is up: only the report, on white, across as many pages as it needs */
 @media print{
   @page{ margin:12mm; }
@@ -27238,7 +27260,13 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
   #rpt-ov.modal-overlay.open{ position:static !important; display:block !important; overflow:visible !important; background:#fff !important; z-index:auto !important; }
   #rpt-ov .rpt-bar{ display:none !important; }
   #rpt-ov .rpt-page{ max-width:none !important; margin:0 !important; padding:0 !important; border-radius:0 !important; box-shadow:none !important; }
-  #rpt-ov .rpt-tw{ overflow:visible !important; }
+  #rpt-ov .rpt-t td{ padding:2px 4px; font-size:10.5px; line-height:1.35; } #rpt-ov .rpt-t th{ padding:4px 4px; }
+  #rpt-ov .rpt-k{ padding:6px 10px; } #rpt-ov .rpt-k b{ font-size:14px; } #rpt-ov .rpt-k.big b{ font-size:16px; }
+  #rpt-ov .rpt-head{ padding-bottom:6px; } #rpt-ov .rpt-who{ margin:8px 0 10px; } #rpt-ov .rpt-kpi{ margin-bottom:10px; } #rpt-ov .rpt-sign{ margin-top:30px; break-inside:avoid; }
+  /* paper is wide: name/department and the pay lines side by side, and narrower number columns so หมายเหตุ wraps less */
+  #rpt-ov .rpt-who{ grid-template-columns:auto 1fr auto 1fr; }
+  #rpt-ov .rpt-t col.c1{ width:10%; } #rpt-ov .rpt-t col.c2, #rpt-ov .rpt-t col.c3{ width:8%; } #rpt-ov .rpt-t col.c4{ width:12%; } #rpt-ov .rpt-t col.c5{ width:11%; }
+  #rpt-ov tr{ break-inside:avoid; }
   #rpt-ov, #rpt-ov *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 }
 </style>
