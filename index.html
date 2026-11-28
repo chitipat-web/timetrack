@@ -8042,11 +8042,8 @@ function exportPDF(){
   const year=parseInt(document.getElementById('stat-year').value);
   const mons=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
   const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1});
-  const comp=mr.filter(r=>r.checkOut);
   const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
   const days=Object.keys(byDate).length;
-  const totalH=comp.reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
-  const totalOT=comp.reduce((s,r)=>s+(r.otMin||0),0);
   const lateCount=Object.values(byDate).filter(rs=>rs.some(r=>r.isLate)).length;
   const sal=getSalInput(month,year);
   const perH=getPayCfg(year,month).rate.toFixed(2);   // v266: base rate of the pay formula (v359: that month's)
@@ -8058,16 +8055,22 @@ function exportPDF(){
   const today=todayStr(), hol=getHolidays(), A=window.rudyAbsence||null;
   let D={has:{},first:''}, am={}; try{ if(A){ D=A.days(curUser.id); am=A.map(curUser.id); } }catch(e){}
   let absent=0; const rows=[];
+  // v437: hours as the salary page counts them — the same function and that month's pay formula — so the totals here are
+  // the pay page's "ชม.ที่คิดเงิน (หลังหัก)" and its OT (paid time above otAfter in a day), not clock time in → out.
+  const pc=getPayCfg(year,month), T=pc.otAfter*60;
+  let paidT=0, otT=0, o125=0, o150=0, rawT=0;
   for(let d=1, n=new Date(year,month+1,0).getDate(); d<=n; d++){
     const ds=`${year}-${p2(month+1)}-${p2(d)}`; if(ds>today && !byDate[ds]) continue;
     if(D.first && ds<D.first && !byDate[ds]) continue;                     // before this person's first record
     const dw=new Date(ds+'T12:00:00').getDay(), day=`${d} ${DN[dw]}`;
     const rs=(byDate[ds]||[]).slice().sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
     if(rs.length){
-      const h=rs.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
-      const ot=rs.filter(r=>r.checkOut).reduce((s,r)=>s+(r.otMin||0),0), late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
+      const done=rs.filter(r=>r.checkIn&&r.checkOut);
+      let pm=0; try{ const dd=done.length?_dayPaidMin(ds,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(curUser.id,ds)):null; if(dd){ pm=dd.min; rawT+=dd.raw; } }catch(e){}
+      const om=Math.max(0,pm-T), late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
+      paidT+=pm; otT+=om; o125+=Math.min(om,120); o150+=Math.max(om-120,0);
       const note=[late?'<span class="late">สาย</span>':'', out?'':(ds===today?'กำลังทำงาน':'ยังไม่ออก')].filter(Boolean).join(' · ');
-      rows.push(`<tr><td>${day}</td><td>${rs[0].checkIn||'—'}</td><td>${out||'—'}</td><td class="n">${fmtHMt(h*60)}</td><td class="n">${ot?fmtHMt(ot):'—'}</td><td class="note">${note}</td></tr>`);
+      rows.push(`<tr><td>${day}</td><td>${rs[0].checkIn||'—'}</td><td>${out||'—'}</td><td class="n">${fmtHMt(pm)}</td><td class="n">${om?fmtHMt(om):'—'}</td><td class="note">${note}</td></tr>`);
     } else if(hol[ds]){
       rows.push(`<tr class="off"><td>${day}</td><td colspan="4"></td><td class="note">วันหยุด${hol[ds]!=='วันหยุด'?' · '+escHtml(hol[ds]):''}</td></tr>`);
     } else if(dw===6){
@@ -8080,24 +8083,27 @@ function exportPDF(){
       rows.push(`<tr class="abs"><td>${day}</td><td colspan="4"></td><td class="note">ขาด${why}</td></tr>`);
     }
   }
-  const [ty,tm,td]=today.split('-').map(Number);
+  const [ty,tm,td]=today.split('-').map(Number), B=m=>'<b>'+fmtHMt(m)+'</b>';   // a figure never breaks across lines
+  const rule=[pc.fromStart?'นับจากชั่วโมงเต็มถัดไปหลังเข้างาน':'', 'หักวันละ '+fmtHMt(pc.dN)+(pc.dF!==pc.dN?` (ศุกร์/เลิกก่อน 14:00 ${pc.dF?'หัก '+fmtHMt(pc.dF):'ไม่หัก'})`:''),
+    'โอทีเมื่อเกิน '+fmtHMt(T)+'/วัน', pc.packBrk?'วันสแกนพักเที่ยง/โรงแพ็ค หักแค่ช่วงพัก':''].filter(Boolean).join(' · ');
   const body=`<div class="rpt-head">
       <div><div class="rpt-title">รายงานเวลาทำงาน</div><div class="rpt-period">ประจำเดือน ${mons[month]} ${year+543}</div></div>
       <div class="rpt-brand">RUDY<small>พิมพ์ ${td} ${MS[tm-1]} ${ty+543} ${nowStr()}</small></div>
     </div>
     <dl class="rpt-who"><dt>ชื่อ</dt><dd>${escHtml(curUser.name)}</dd><dt>แผนก</dt><dd>${escHtml(curUser.dept||'—')}</dd>${sal?`<dt>เงินเดือน</dt><dd>₪${parseFloat(sal).toLocaleString('th-TH')}</dd><dt>ค่าแรง/ชม.</dt><dd>₪${perH}</dd>`:''}</dl>
     <div class="rpt-kpi">
-      <div class="rpt-k big"><b>${fmtHMt(totalH*60)}</b><span>ชั่วโมงรวม</span></div>
-      <div class="rpt-k big"><b>${fmtHMt(totalOT)}</b><span>OT</span></div>
+      <div class="rpt-k big"><b>${fmtHMt(paidT)}</b><span>ชม.คิดเงิน</span></div>
+      <div class="rpt-k big"><b>${fmtHMt(otT)}</b><span>OT</span></div>
       <div class="rpt-k"><b>${days}</b><span>วันทำงาน</span></div>
       <div class="rpt-k${lateCount?' bad':''}"><b>${lateCount}</b><span>มาสาย (วัน)</span></div>
       <div class="rpt-k${absent?' bad':''}"><b>${absent}</b><span>ขาด (วัน)</span></div>
     </div>
     <table class="rpt-t"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col></colgroup>
-      <thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชั่วโมง</th><th class="n">OT</th><th>หมายเหตุ</th></tr></thead>
+      <thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชม.คิดเงิน</th><th class="n">OT</th><th>หมายเหตุ</th></tr></thead>
       <tbody>${rows.join('')||'<tr><td colspan="6" class="note">ไม่มีข้อมูลในเดือนนี้</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="3">รวม ${days} วัน</td><td class="n">${fmtHMt(totalH*60)}</td><td class="n">${fmtHMt(totalOT)}</td><td></td></tr></tfoot>
+      <tfoot><tr><td colspan="3">รวม ${days} วัน</td><td class="n">${fmtHMt(paidT)}</td><td class="n">${fmtHMt(otT)}</td><td></td></tr></tfoot>
     </table>
+    <div class="rpt-calc">ชม.ตามบัตร ${B(rawT)} → ชม.ที่คิดเงิน (หลังหัก) ${B(paidT)} = ชม.ปกติ ${B(paidT-otT)} + ${pc.otRate>0?'ล่วงเวลา '+B(otT):'ล่วงเวลา ×125% '+B(o125)+' + ×150% '+B(o150)}<small>สูตรเดียวกับหน้าเงินเดือน: ${rule}</small></div>
     <div class="rpt-sign"><div>ลงชื่อพนักงาน<small>วันที่ ........................</small></div><div>ลงชื่อผู้ตรวจสอบ<small>วันที่ ........................</small></div></div>`;
   // v435: shown inside the app, in a full-screen sheet with ✕ ปิด. It used to open with window.open(): an iPhone home-screen
   // app has no address bar or back button, so that new window could only be left by quitting the app.
@@ -11355,7 +11361,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v436';
+const APP_VERSION = 'v437';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -27249,6 +27255,9 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
 #rpt-ov .rpt-t tr.abs td{ background:#fef2f2; }
 #rpt-ov .rpt-t .late, #rpt-ov .rpt-t tr.abs td.note{ color:#b91c1c; font-weight:600; }
 #rpt-ov .rpt-t tfoot td{ font-weight:700; border-top:2px solid #111827; border-bottom:0; padding-top:8px; overflow:visible; }
+#rpt-ov .rpt-calc{ margin-top:10px; font-size:11.5px; color:#374151; line-height:1.5; }
+#rpt-ov .rpt-calc small{ display:block; margin-top:2px; font-size:10.5px; color:#6b7280; }
+#rpt-ov .rpt-calc b{ font-weight:600; white-space:nowrap; }
 #rpt-ov .rpt-sign{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:44px; font-size:12px; color:#374151; text-align:center; }
 #rpt-ov .rpt-sign div{ border-top:1px solid #9ca3af; padding-top:6px; }
 #rpt-ov .rpt-sign small{ display:block; color:#9ca3af; margin-top:2px; }
@@ -27266,6 +27275,7 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
   /* paper is wide: name/department and the pay lines side by side, and narrower number columns so หมายเหตุ wraps less */
   #rpt-ov .rpt-who{ grid-template-columns:auto 1fr auto 1fr; }
   #rpt-ov .rpt-t col.c1{ width:10%; } #rpt-ov .rpt-t col.c2, #rpt-ov .rpt-t col.c3{ width:8%; } #rpt-ov .rpt-t col.c4{ width:12%; } #rpt-ov .rpt-t col.c5{ width:11%; }
+  #rpt-ov .rpt-calc{ margin-top:6px; font-size:10px; } #rpt-ov .rpt-calc small{ font-size:9.5px; }
   #rpt-ov tr{ break-inside:avoid; }
   #rpt-ov, #rpt-ov *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 }
