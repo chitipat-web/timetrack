@@ -4259,15 +4259,15 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
           <div style="font-size:11px;color:var(--text3);margin-top:6px">ค่าแรงด้านบนใช้ตั้งแต่ พ.ย. 2569 (ตามกรม: ชม.ละ ₪35 · โอทีทุกชม. ₪44) · เดือนก่อนหน้าคิดแบบเดิม ₪35.40 + โอที 2 ชม.แรก ×125% ที่เหลือ ×150% · นับจากเข้างานแรกถึงออกงานสุดท้ายของวัน แล้วหักตามด้านบน (สแกนพักเที่ยงหรือไม่ก็คิดเท่ากัน) · เทียบใบเวลา+ใบเงินเดือน พ.ค./ส.ค./ก.ย. 2569 คลาดไม่เกิน 1%</div>
           <button class="btn-secondary" style="margin-top:8px;font-size:12px" onclick="resetPayCfg()">↺ ค่าเริ่มต้น</button>
         </details>
-        <!-- v441: deductions Israeli law allows (salDeductions); the person's own figures, kept on this phone -->
+        <!-- v441: deductions the กรม allows (salDeductions); a figure the person changes is kept on this phone -->
         <details id="sal-ded" style="margin-top:10px">
           <summary style="cursor:pointer;font-weight:700;color:var(--text2)">🧾 รายการหัก (แก้ได้)</summary>
           <div class="modal-grid" style="margin-top:10px">
             <div class="form-group"><label class="form-label">แต้มลดหย่อนภาษี (ชาย 1 · หญิง 1.5)</label><input type="number" step="0.25" min="0" id="ded-cp" class="form-inp" onchange="saveDedCfg()"/></div>
-            <div class="form-group"><label class="form-label">ค่าที่พัก/เดือน (₪) · สูงสุดตามกฎหมาย 999</label><input type="number" step="0.01" min="0" id="ded-house" class="form-inp" onchange="saveDedCfg()"/></div>
-            <div class="form-group"><label class="form-label">ประกันสุขภาพ/เดือน (₪) · สูงสุดตามกฎหมาย 147.11</label><input type="number" step="0.01" min="0" id="ded-hins" class="form-inp" onchange="saveDedCfg()"/></div>
+            <div class="form-group"><label class="form-label" id="ded-house-lbl">ค่าที่พัก/เดือน (₪)</label><input type="number" step="0.01" min="0" id="ded-house" class="form-inp" onchange="saveDedCfg()"/></div>
+            <div class="form-group"><label class="form-label">ประกันสุขภาพ/เดือน (₪) · สูงสุดตามกรม 147.11</label><input type="number" step="0.01" min="0" id="ded-hins" class="form-inp" onchange="saveDedCfg()"/></div>
           </div>
-          <div style="font-size:11px;color:var(--text3);margin-top:6px">ค่าเริ่มต้นคือยอดสูงสุดที่กฎหมายอิสราเอลให้หัก (ที่พักภาคใต้ ใช้ตั้งแต่ 1 ก.ย. 2569) · ถ้าสลิปหักน้อยกว่านี้ แก้ให้ตรงสลิปได้</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:6px">ค่าเริ่มต้นคือยอดสูงสุดที่กรมให้หัก: ค่าที่พัก ม.ค.–ส.ค. 2569 ภาคเกษตร 648.73 · ตั้งแต่ ก.ย. 2569 ภาคใต้ 999 · นายจ้างหักได้ตามค่าใช้จ่ายจริงเท่านั้น ถ้าสลิปหักน้อยกว่านี้ แก้ให้ตรงสลิปได้</div>
           <button class="btn-secondary" style="margin-top:8px;font-size:12px" onclick="resetDedCfg()">↺ ค่าเริ่มต้น</button>
         </details>
         <!-- Real-time salary preview -->
@@ -7709,14 +7709,22 @@ function fillPayCfgUI(){
   if(g('cfg-brk')){ g('cfg-brk').value=c.brk; g('cfg-brk').disabled=!c.packBrk; }
 }
 // v441: the "🧾 รายการหัก" fields (getDedCfg)
+function _salYM(){   // the month the salary page shows
+  const ms=document.getElementById('sal-month'), ys=document.getElementById('sal-year'), now=new Date();
+  const y=ys&&ys.value!==''?parseInt(ys.value):NaN, m=ms&&ms.value!==''?parseInt(ms.value):NaN;
+  return [isFinite(y)?y:now.getFullYear(), isFinite(m)?m:now.getMonth()];
+}
 function fillDedCfgUI(){
-  const c=getDedCfg(), g=id=>document.getElementById(id); if(!g('ded-cp')) return;
+  const [y,m]=_salYM(), c=getDedCfg(null,y,m), g=id=>document.getElementById(id); if(!g('ded-cp')) return;
   g('ded-cp').value=c.cp; g('ded-house').value=c.house.toFixed(2); g('ded-hins').value=c.hins.toFixed(2);
+  if(g('ded-house-lbl')) g('ded-house-lbl').textContent='ค่าที่พัก/เดือน (₪) · สูงสุดตามกรม '+dedHouseMax(y,m).amt;
 }
 function saveDedCfg(){
-  const g=id=>document.getElementById(id), n=id=>{ const v=parseFloat(g(id)&&g(id).value); return isFinite(v)&&v>=0?v:undefined; };
-  const c={cp:n('ded-cp'),house:n('ded-house'),hins:n('ded-hins')};
-  Object.keys(c).forEach(k=>{ if(c[k]===undefined) delete c[k]; });   // an empty / bad box keeps the default
+  // only a figure the person changed is kept; one equal to the กรม's for this month is not, so every month keeps following
+  // the กรม (648.73 until Aug 2026, 999 from Sep 2026)
+  const [y,m]=_salYM(), d=dedDefaults(y,m), g=id=>document.getElementById(id), c={};
+  [['cp','ded-cp'],['house','ded-house'],['hins','ded-hins']].forEach(([k,id])=>{
+    const v=parseFloat(g(id)&&g(id).value); if(isFinite(v)&&v>=0&&Math.abs(v-d[k])>=0.005) c[k]=v; });
   try{ localStorage.setItem(`tt_sal_ded_${curUser.id}`,JSON.stringify(c)); }catch(e){}
   renderSalary();
 }
@@ -7796,38 +7804,47 @@ function salMonthStats(empId,month,year){
   const otMin=mr.reduce((s,r)=>s+(r.otMin||0),0);
   return {days,fridays,packDays,rawH,paidH,netH:paidH,regH,o125H,o150H,pay,rate:c.rate,otRate:c.otRate,otMin};
 }
-// v441: deductions Israeli law allows from a foreign worker's monthly wage (not home nursing, e.g. agriculture), for the
-// salary page's net pay. Sources: Tax Authority monthly table 2026 (after the 2026 widening, from Jan 2026), credit point
-// value 2026; Income Tax Regulations (credits for a foreign worker): 1 point (a woman 1.5); National Insurance rates for
-// a non-resident from 1.1.2026 (employee share); Foreign Workers Administration circular 09/2026: housing (in force
-// 1.9.2026, all sectors) incl. furniture, appliances, water and arnona; health insurance max (and at most 1/3 of the
-// premium); housing + health insurance at most 25% of the month's wage. The figures change every January.
-const DED_FROM=2026*12+8;                  // Sep 2026 (months counted from 0): no verified table before it
+// v441: deductions the Israeli authorities allow from a foreign worker's monthly wage (agriculture), for the salary
+// page's net pay, as the กรม publishes them. Sources: PIBA (Population and Immigration Authority, Foreign Workers
+// Administration) circular 12/2025 (12 Feb 2026, amounts for 2026) and its Thai rights handbook 2026: agriculture housing
+// 286.55 + power, water and arnona 362.18 = 648.73 a month, health insurance at most 147.11 (and at most 1/3 of the
+// premium), all permitted deductions at most 25% of the wage; PIBA circular 09/2026 (18 Aug 2026): from 1.9.2026 housing
+// by area for every sector, South 999 (also Haifa / North, or a mobile home; Center 1,030, Jerusalem 1,095, Tel Aviv
+// 1,257) incl. furniture, electrical appliances, water and arnona. National Insurance: Bituach Leumi's own rates for a
+// non-resident from 1.1.2026 (employee 0.1% up to 7,703, 0.87% from there to 51,910; the handbook's 0.04% is an older
+// rate, and it refers to Bituach Leumi for the current one). Income tax: the Tax Authority's monthly table for 2026 (after
+// the 2026 widening, from Jan 2026), credit point 242; 1 point for a foreign worker outside home nursing (a woman 1.5).
+// The figures change every January.
+const DED_FROM=2026*12;                    // Jan 2026 (months counted from 0): no verified table before it
 const DED_2026={
   brackets:[[7010,0.10],[10060,0.14],[19000,0.20],[25100,0.31],[46690,0.35],[Infinity,0.47]],   // ₪ per month, upper limit → rate
   point:242,                               // one credit point, ₪ per month
   ni:[[7703,0.001],[51910,0.0087]],        // National Insurance, employee: 0.1% up to 7,703, 0.87% from there to 51,910
-  house:999,                               // housing max: Haifa / South / North, or a mobile home (Center 1,030, Jerusalem 1,095, Tel Aviv 1,257)
   hins:147.11,                             // health insurance max (home nursing: 168.80)
-  cap:0.25                                 // housing + health insurance ≤ 25% of the wage
+  cap:0.25,                                // housing + health insurance ≤ 25% of the wage
+  house:[                                  // housing max per month, from the month it applies (months counted from 0)
+    {from:2026*12,   amt:648.73, note:'ภาคเกษตร: ค่าที่พัก 286.55 + ค่าไฟ ค่าน้ำ ภาษีโรงเรือน 362.18'},
+    {from:2026*12+8, amt:999,    note:'ภาคใต้: รวมเฟอร์นิเจอร์ เครื่องใช้ไฟฟ้า ค่าน้ำ ภาษีโรงเรือนแล้ว'}]
 };
-const DED_DEFAULT={cp:1,house:DED_2026.house,hins:DED_2026.hins};
-function getDedCfg(uid){   // the person's own figures (their phone): credit points, housing, health insurance
+function dedHouseMax(y,m){ const k=y*12+m; let r=DED_2026.house[0]; DED_2026.house.forEach(h=>{ if(k>=h.from) r=h; }); return r; }
+function dedDefaults(y,m){ return {cp:1,house:dedHouseMax(y,m).amt,hins:DED_2026.hins}; }   // the กรม's figures for that month
+function getDedCfg(uid,y,m){   // the person's own figures (their phone) where they changed one, else the กรม's for that month
+  const now=new Date(); if(y==null||m==null){ y=now.getFullYear(); m=now.getMonth(); }
   let c={}; try{ c=JSON.parse(localStorage.getItem(`tt_sal_ded_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
-  const o=Object.assign({},DED_DEFAULT,c);
-  ['cp','house','hins'].forEach(k=>{ const v=Number(o[k]); o[k]=isFinite(v)&&v>=0?v:DED_DEFAULT[k]; });
+  const o=dedDefaults(y,m);
+  ['cp','house','hins'].forEach(k=>{ const v=Number(c[k]); if(c[k]!=null&&c[k]!==''&&isFinite(v)&&v>=0) o[k]=v; });
   return o;
 }
 // gross ₪ of month m (0-11) of year y → each deduction rounded to the agora like a payslip, total and net; null before
-// Sep 2026. "over" is the part of housing + health insurance above 25% of the wage, which may not be deducted.
+// Jan 2026. "over" is the part of housing + health insurance above 25% of the wage, which may not be deducted.
 function salDeductions(gross,y,m,cfg){
   if(!(y*12+m>=DED_FROM)) return null;
-  const R=DED_2026, c=cfg||getDedCfg(), g=Math.max(0,Number(gross)||0), r2=v=>Math.round(v*100)/100;
+  const R=DED_2026, hm=dedHouseMax(y,m), c=cfg||getDedCfg(null,y,m), g=Math.max(0,Number(gross)||0), r2=v=>Math.round(v*100)/100;
   const steps=(tbl)=>{ let t=0, lo=0; tbl.forEach(([hi,rate])=>{ if(g>lo) t+=(Math.min(g,hi)-lo)*rate; lo=hi; }); return t; };
   const tax=r2(Math.max(0,steps(R.brackets)-c.cp*R.point)), ni=r2(steps(R.ni)), house=r2(c.house), hins=r2(c.hins);
   const over=r2(Math.max(0,house+hins-g*R.cap)), total=r2(tax+ni+house+hins-over);
-  return {gross:g,tax,ni,house,hins,over,total,net:r2(g-total),cp:c.cp,later:y>2026,
-    warn:{house:house>R.house,hins:hins>R.hins}};
+  return {gross:g,tax,ni,house,hins,over,total,net:r2(g-total),cp:c.cp,later:y>2026,houseMax:hm.amt,houseNote:hm.note,
+    warn:{house:house>hm.amt,hins:hins>R.hins}};
 }
 // v264: switching month/year must LOAD that month's pay, not save the box's
 // old value into the newly selected month (it used to copy pay across months).
@@ -7937,13 +7954,13 @@ function salDedCard(base,year,month,fromActual){
   const money=v=>'₪'+v.toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
   const d=salDeductions(base,year,month), R=DED_2026;
   if(!d) return `<div class="card" id="sal-ded-card"><div class="section-title">🧾 รายการหักตามกฎหมาย</div>
-    <div style="font-size:13px;color:var(--text3)">คิดรายการหักได้ตั้งแต่เดือน ก.ย. 2569 (ค่าที่พักอัตราใหม่ของอิสราเอลใช้ตั้งแต่ 1 ก.ย. 2569)</div></div>`;
+    <div style="font-size:13px;color:var(--text3)">คิดรายการหักได้ตั้งแต่เดือน ม.ค. 2569 (ใช้ตัวเลขของกรมปี 2569)</div></div>`;
   const warn=t=>`<div style="font-size:11px;color:var(--red);margin-top:2px">⚠️ ${t}</div>`, sub=t=>`<div style="font-size:11px;color:var(--text3);margin-top:2px">${t}</div>`;
   const rows=[
     ['ภาษีเงินได้ (<bdi>מס הכנסה</bdi>)', '−'+money(d.tax), sub(`หักแต้มลดหย่อน ${d.cp} แต้ม (แต้มละ ₪${R.point})`)],
     ['ประกันสังคม (<bdi>ביטוח לאומי</bdi>)', '−'+money(d.ni), ''],
-    ['ประกันสุขภาพ (<bdi>ביטוח רפואי</bdi>)', '−'+money(d.hins), d.warn.hins?warn(`เกินที่กฎหมายให้หัก (สูงสุด ${money(R.hins)})`):''],
-    ['ค่าที่พัก (<bdi>מגורים</bdi>)', '−'+money(d.house), d.warn.house?warn(`เกินที่กฎหมายให้หัก (สูงสุด ${money(R.house)})`):sub('รวมน้ำ ไฟ ภาษีโรงเรือน เฟอร์นิเจอร์แล้ว')]];
+    ['ประกันสุขภาพ (<bdi>ביטוח רפואי</bdi>)', '−'+money(d.hins), d.warn.hins?warn(`เกินยอดสูงสุดที่กรมกำหนด (${money(R.hins)})`):''],
+    ['ค่าที่พัก (<bdi>מגורים</bdi>)', '−'+money(d.house), d.warn.house?warn(`เกินยอดสูงสุดที่กรมกำหนด (${money(d.houseMax)})`):sub(d.houseNote)]];
   if(d.over>0) rows.push(['หักเกินเพดานไม่ได้', '+'+money(d.over), sub('ค่าที่พัก + ประกันสุขภาพ รวมไม่เกิน 25% ของค่าจ้าง')]);
   rows.push(['รวมหัก', '−'+money(d.total), '']);
   const line=([k,v,n],i)=>`<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid var(--border)">
@@ -7955,7 +7972,7 @@ function salDedCard(base,year,month,fromActual){
       ${rows.map(line).join('')}
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-top:10px"><span style="font-weight:700">รับสุทธิ${fromActual?'':' (ประมาณ)'}</span><span id="sal-net" style="font-weight:800;font-size:20px;color:var(--green);white-space:nowrap">${money(d.net)}</span></div>
     </div>
-    <div style="font-size:11px;color:var(--text3);margin-top:8px">ตามกฎหมายอิสราเอลปี 2569: ภาษีขั้นบันไดรายเดือน (10% ถึง ₪7,010 · 14% ถึง ₪10,060 · 20% ถึง ₪19,000 …) · ประกันสังคม 0.1% ถึง ₪7,703 ส่วนที่เกิน 0.87% · ค่าที่พักสูงสุดภาคใต้ ₪999 · ประกันสุขภาพสูงสุด ₪147.11 · แก้ตัวเลขได้ที่ 🧾 รายการหัก ด้านบน${d.later?' · ปี 2570 ขึ้นไปยังใช้อัตราปี 2569 อัตราจริงอาจเปลี่ยน':''}</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">ตามกรมและกฎหมายอิสราเอลปี 2569: ภาษีขั้นบันไดรายเดือน (10% ถึง ₪7,010 · 14% ถึง ₪10,060 · 20% ถึง ₪19,000 …) · ประกันสังคม 0.1% ถึง ₪7,703 ส่วนที่เกิน 0.87% · ค่าที่พักสูงสุดเดือนนี้ ${money(d.houseMax)} · ประกันสุขภาพสูงสุด ₪147.11 · ค่าที่พักกับประกันสุขภาพรวมไม่เกิน 25% ของค่าจ้าง · แก้ตัวเลขได้ที่ 🧾 รายการหัก ด้านบน${d.later?' · ปี 2570 ขึ้นไปยังใช้อัตราปี 2569 อัตราจริงอาจเปลี่ยน':''}</div>
   </div>`;
 }
 function shareSalCard(){
