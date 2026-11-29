@@ -35,7 +35,11 @@ function records() {
         try { const el = document.querySelector('.nav-btn[data-page="' + pg + '"]'); showPage(pg, el); } catch (e) { threw = e.message; }
         return threw;
       }, pg);
-      await p.waitForTimeout(1200);
+      // the page swap runs inside a view transition (glass look: an animation); on a slow machine it can take a few
+      // seconds — wait for the page itself, and count it as broken only if it never opens
+      const opened = await p.waitForFunction(id => { const a = document.querySelector('.page.active'); return !!a && a.id === id; },
+        'page-' + pg, { timeout: 10000 }).then(() => true, () => false);
+      await p.waitForTimeout(500);   // let the page settle (charts, count-ups)
       const st = await p.evaluate(() => {
         const page = document.querySelector('.page.active'), W = innerWidth;
         const over = document.documentElement.scrollWidth > W + 1 || document.body.scrollWidth > W + 1;
@@ -46,7 +50,7 @@ function records() {
         return { id: page && page.id, over, wide, junk };
       });
       const errs = errors.slice(e0).filter(e => !/firebase|APP_VERSION|ServiceWorker/i.test(e));
-      const bad = [r && 'showPage threw ' + r, st.id !== 'page-' + pg && 'opened ' + st.id, st.over && 'sideways scroll',
+      const bad = [r && 'showPage threw ' + r, !opened && 'did not open within 10 s', st.id !== 'page-' + pg && 'showing ' + st.id, st.over && 'sideways scroll',
         st.wide.length && 'wider than the screen: ' + st.wide.join(', '), st.junk.length && 'junk: ' + st.junk.join(' | '),
         errs.length && 'error: ' + errs[0]].filter(Boolean);
       ok(!bad.length, `${pg}: ${bad.length ? bad.join(' · ') : 'ok'}`);
