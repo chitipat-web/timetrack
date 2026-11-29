@@ -4259,6 +4259,17 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
           <div style="font-size:11px;color:var(--text3);margin-top:6px">ค่าแรงด้านบนใช้ตั้งแต่ พ.ย. 2569 (ตามกรม: ชม.ละ ₪35 · โอทีทุกชม. ₪44) · เดือนก่อนหน้าคิดแบบเดิม ₪35.40 + โอที 2 ชม.แรก ×125% ที่เหลือ ×150% · นับจากเข้างานแรกถึงออกงานสุดท้ายของวัน แล้วหักตามด้านบน (สแกนพักเที่ยงหรือไม่ก็คิดเท่ากัน) · เทียบใบเวลา+ใบเงินเดือน พ.ค./ส.ค./ก.ย. 2569 คลาดไม่เกิน 1%</div>
           <button class="btn-secondary" style="margin-top:8px;font-size:12px" onclick="resetPayCfg()">↺ ค่าเริ่มต้น</button>
         </details>
+        <!-- v441: deductions Israeli law allows (salDeductions); the person's own figures, kept on this phone -->
+        <details id="sal-ded" style="margin-top:10px">
+          <summary style="cursor:pointer;font-weight:700;color:var(--text2)">🧾 รายการหัก (แก้ได้)</summary>
+          <div class="modal-grid" style="margin-top:10px">
+            <div class="form-group"><label class="form-label">แต้มลดหย่อนภาษี (ชาย 1 · หญิง 1.5)</label><input type="number" step="0.25" min="0" id="ded-cp" class="form-inp" onchange="saveDedCfg()"/></div>
+            <div class="form-group"><label class="form-label">ค่าที่พัก/เดือน (₪) · สูงสุดตามกฎหมาย 999</label><input type="number" step="0.01" min="0" id="ded-house" class="form-inp" onchange="saveDedCfg()"/></div>
+            <div class="form-group"><label class="form-label">ประกันสุขภาพ/เดือน (₪) · สูงสุดตามกฎหมาย 147.11</label><input type="number" step="0.01" min="0" id="ded-hins" class="form-inp" onchange="saveDedCfg()"/></div>
+          </div>
+          <div style="font-size:11px;color:var(--text3);margin-top:6px">ค่าเริ่มต้นคือยอดสูงสุดที่กฎหมายอิสราเอลให้หัก (ที่พักภาคใต้ ใช้ตั้งแต่ 1 ก.ย. 2569) · ถ้าสลิปหักน้อยกว่านี้ แก้ให้ตรงสลิปได้</div>
+          <button class="btn-secondary" style="margin-top:8px;font-size:12px" onclick="resetDedCfg()">↺ ค่าเริ่มต้น</button>
+        </details>
         <!-- Real-time salary preview -->
         <!-- v264: hidden — it added OT×1.5 on top of the pay received, contradicting
              the net-hour pay card below (pay received already includes OT).
@@ -7697,6 +7708,19 @@ function fillPayCfgUI(){
   if(g('cfg-pack')) g('cfg-pack').checked=c.packBrk;
   if(g('cfg-brk')){ g('cfg-brk').value=c.brk; g('cfg-brk').disabled=!c.packBrk; }
 }
+// v441: the "🧾 รายการหัก" fields (getDedCfg)
+function fillDedCfgUI(){
+  const c=getDedCfg(), g=id=>document.getElementById(id); if(!g('ded-cp')) return;
+  g('ded-cp').value=c.cp; g('ded-house').value=c.house.toFixed(2); g('ded-hins').value=c.hins.toFixed(2);
+}
+function saveDedCfg(){
+  const g=id=>document.getElementById(id), n=id=>{ const v=parseFloat(g(id)&&g(id).value); return isFinite(v)&&v>=0?v:undefined; };
+  const c={cp:n('ded-cp'),house:n('ded-house'),hins:n('ded-hins')};
+  Object.keys(c).forEach(k=>{ if(c[k]===undefined) delete c[k]; });   // an empty / bad box keeps the default
+  try{ localStorage.setItem(`tt_sal_ded_${curUser.id}`,JSON.stringify(c)); }catch(e){}
+  renderSalary();
+}
+function resetDedCfg(){ try{ localStorage.removeItem(`tt_sal_ded_${curUser.id}`); }catch(e){} renderSalary(); }
 // Month pay for one employee under the formula. netH (= paid hours) kept for older callers.
 // One day under the pay formula. ss = [[inMin,outMin],...] clocked sessions.
 // Returns paid minutes (after next-full-hour start + deductions) or null.
@@ -7814,6 +7838,7 @@ function onSalPeriodChange(){
 }
 function renderSalary(){
   try{ fillPayCfgUI(); }catch(e){}
+  try{ fillDedCfgUI(); }catch(e){}
   const month=parseInt(document.getElementById('sal-month').value);
   const year=parseInt(document.getElementById('sal-year').value);
   const saved=getSalInput(month,year);
@@ -7837,7 +7862,7 @@ function renderSalary(){
     // v266: no pay entered for this month → estimate with the pay formula
     if(st.days>0){
       el.innerHTML=salPayCard({title:`🧾 ประมาณการรายได้ ${mons[month]} ${year+543}`,st,actual:0,
-        note:'ประมาณจากสูตรคิดเงินด้านบน · ถ้าได้เงินจริงแล้ว กรอกด้านบนเพื่อเทียบ'});
+        note:'ประมาณจากสูตรคิดเงินด้านบน · ถ้าได้เงินจริงแล้ว กรอกด้านบนเพื่อเทียบ'})+salDedCard(st.pay,year,month,false);
     } else {
       el.innerHTML=`<div class="card" style="text-align:center;padding:28px">${(window.RB_ICONS&&RB_ICONS.coins)?`<img class="rb-ico3d" src="${RB_ICONS.coins}" alt="" style="width:110px;height:110px;margin:0 auto 6px;filter:drop-shadow(0 10px 16px rgba(0,0,0,.35))">`:'<div style="font-size:48px;margin-bottom:12px">💰</div>'}<div style="color:var(--text2)">กรอกเงินเดือนที่ได้รับด้านบนเพื่อคำนวณ</div></div>`;
     }
@@ -7852,6 +7877,7 @@ function renderSalary(){
       <div class="sal-sub">สูตรคิดได้ ₪${Math.round(st.pay).toLocaleString('th-TH')} · ${salary-st.pay>=0?'มากกว่า':'น้อยกว่า'}สูตร ₪${Math.abs(Math.round(salary-st.pay)).toLocaleString('th-TH')}</div>
     </div>
     ${salPayCard({title:`🧾 การ์ดสรุปรายได้ ${mons[month]} ${year+543}`,st,actual:salary,note:''})}
+    ${salDedCard(salary,year,month,true)}
     <div class="card">
       <div class="section-title">📊 สรุป ${mons[month]} ${year+543}</div>
       <div class="sum-grid">
@@ -7904,6 +7930,32 @@ function salPayCard(o){
     </div>
     ${o.note?`<div style="font-size:11px;color:var(--text3);margin-top:8px">${o.note}</div>`:''}
     <button class="btn-primary" style="width:100%;margin-top:12px" onclick="shareSalCard()">📤 ส่ง / แชร์การ์ดนี้</button>
+  </div>`;
+}
+// v441: deductions and net pay — from the gross typed in (the payslip's ברוטו) or, without it, from the formula's pay
+function salDedCard(base,year,month,fromActual){
+  const money=v=>'₪'+v.toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const d=salDeductions(base,year,month), R=DED_2026;
+  if(!d) return `<div class="card" id="sal-ded-card"><div class="section-title">🧾 รายการหักตามกฎหมาย</div>
+    <div style="font-size:13px;color:var(--text3)">คิดรายการหักได้ตั้งแต่เดือน ก.ย. 2569 (ค่าที่พักอัตราใหม่ของอิสราเอลใช้ตั้งแต่ 1 ก.ย. 2569)</div></div>`;
+  const warn=t=>`<div style="font-size:11px;color:var(--red);margin-top:2px">⚠️ ${t}</div>`, sub=t=>`<div style="font-size:11px;color:var(--text3);margin-top:2px">${t}</div>`;
+  const rows=[
+    ['ภาษีเงินได้ (<bdi>מס הכנסה</bdi>)', '−'+money(d.tax), sub(`หักแต้มลดหย่อน ${d.cp} แต้ม (แต้มละ ₪${R.point})`)],
+    ['ประกันสังคม (<bdi>ביטוח לאומי</bdi>)', '−'+money(d.ni), ''],
+    ['ประกันสุขภาพ (<bdi>ביטוח רפואי</bdi>)', '−'+money(d.hins), d.warn.hins?warn(`เกินที่กฎหมายให้หัก (สูงสุด ${money(R.hins)})`):''],
+    ['ค่าที่พัก (<bdi>מגורים</bdi>)', '−'+money(d.house), d.warn.house?warn(`เกินที่กฎหมายให้หัก (สูงสุด ${money(R.house)})`):sub('รวมน้ำ ไฟ ภาษีโรงเรือน เฟอร์นิเจอร์แล้ว')]];
+  if(d.over>0) rows.push(['หักเกินเพดานไม่ได้', '+'+money(d.over), sub('ค่าที่พัก + ประกันสุขภาพ รวมไม่เกิน 25% ของค่าจ้าง')]);
+  rows.push(['รวมหัก', '−'+money(d.total), '']);
+  const line=([k,v,n],i)=>`<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid var(--border)">
+      <div style="min-width:0">${k}${n}</div><span style="font-weight:700;white-space:nowrap${i===rows.length-1?'':';color:var(--text2)'}">${v}</span></div>`;
+  return `<div class="card" id="sal-ded-card">
+    <div class="section-title">🧾 รายการหักตามกฎหมาย</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">คิดจาก${fromActual?'ยอดก่อนหักที่กรอก (<bdi>ברוטו</bdi>)':'รายได้ตามสูตร'} ${money(d.gross)}</div>
+    <div style="background:var(--surface2);border-radius:10px;padding:4px 14px 12px">
+      ${rows.map(line).join('')}
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-top:10px"><span style="font-weight:700">รับสุทธิ${fromActual?'':' (ประมาณ)'}</span><span id="sal-net" style="font-weight:800;font-size:20px;color:var(--green);white-space:nowrap">${money(d.net)}</span></div>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">ตามกฎหมายอิสราเอลปี 2569: ภาษีขั้นบันไดรายเดือน (10% ถึง ₪7,010 · 14% ถึง ₪10,060 · 20% ถึง ₪19,000 …) · ประกันสังคม 0.1% ถึง ₪7,703 ส่วนที่เกิน 0.87% · ค่าที่พักสูงสุดภาคใต้ ₪999 · ประกันสุขภาพสูงสุด ₪147.11 · แก้ตัวเลขได้ที่ 🧾 รายการหัก ด้านบน${d.later?' · ปี 2570 ขึ้นไปยังใช้อัตราปี 2569 อัตราจริงอาจเปลี่ยน':''}</div>
   </div>`;
 }
 function shareSalCard(){
