@@ -1,0 +1,101 @@
+// Shared helpers for RUDY's tests — plain Node + Playwright, no test framework.
+// Rules: made-up people and records only (never real names, emails or data); Firebase is never reached (its hosts and
+// websockets are blocked and db.goOffline() is called), and neither is the AI or the weather service.
+'use strict';
+const fs = require('fs'), path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const INDEX = process.env.RUDY_INDEX ? path.resolve(process.env.RUDY_INDEX) : path.join(ROOT, 'index.html');   // RUDY_INDEX: test a copy
+const APP_URL = 'file://' + INDEX;
+
+// ---- results -------------------------------------------------------------------------------------------------------
+let passes = 0, fails = 0;
+function ok(cond, msg) { if (cond) passes++; else fails++; console.log((cond ? '  ✓ ' : '  ✗ ') + msg); return !!cond; }
+function section(t) { console.log('== ' + t); }
+function finish() { console.log(fails ? `FAIL ${fails} of ${fails + passes}` : `ALL PASS (${passes})`); process.exitCode = fails ? 1 : 0; }
+function crash(e) { console.log('CRASH ' + (e && e.stack || e)); process.exitCode = 1; }
+const near = (a, b, eps = 0.005) => typeof a === 'number' && Math.abs(a - b) < eps;
+
+// ---- code from index.html, for unit tests --------------------------------------------------------------------------
+// The text of the "// @ts-region-start <name>" … "// @ts-region-end <name>" parts (the same markers the type check uses).
+function regionSource(...names) {
+  const html = fs.readFileSync(INDEX, 'utf8');
+  return names.map(n => {
+    const a = html.indexOf('// @ts-region-start ' + n), b = html.indexOf('// @ts-region-end ' + n);
+    if (a < 0 || b < a) throw new Error('region not found in index.html: ' + n);
+    return html.slice(a, b);
+  }).join('\n');
+}
+// Runs those parts in a sandbox with a fake localStorage, a signed-in user and a records array the test can replace.
+// Returns the named functions / constants plus setRecords(arr) and store (the fake localStorage contents).
+function loadRegions(names, exportsList, opts = {}) {
+  const store = Object.assign({}, opts.storage || {});
+  const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  const curUser = opts.user || { id: 'me', name: 'Test', role: 'employee' };
+  const src = 'let records = [];\n' + regionSource(...names) +
+    `\nreturn { ${exportsList.join(', ')}, setRecords: r => { records = r; } };`;
+  const api = new Function('localStorage', 'curUser', src)(localStorage, curUser);
+  api.store = store;
+  return api;
+}
+
+// ---- the app in a browser, for UI tests ----------------------------------------------------------------------------
+const BLOCK = /firebasedatabase\.app|firebaseio\.com|identitytoolkit\.googleapis|securetoken\.googleapis|firebaseinstallations\.googleapis|fcmregistrations\.googleapis|generativelanguage\.googleapis|api\.open-meteo\.com|three@0\.149\.0/;
+const FB_WS = /firebasedatabase\.app|firebaseio\.com/;
+
+async function launch() {
+  const { chromium } = require('playwright');
+  return chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+}
+
+// Made-up team. The worker's name has markup in it on purpose: it must always show as text.
+const ADMIN = { id: 'a1', name: 'แอดมิน ทดสอบ', email: 'admin@example.com', role: 'admin', dept: 'ทั่วไป' };
+const WORKER = { id: 'u2', name: 'สมชาย <b>ทดลอง</b>', email: 'worker@example.com', role: 'employee', dept: 'Farm' };
+const WORKER2 = { id: 'u3', name: 'Test Three', email: 'three@example.com', role: 'employee', dept: '' };
+
+// The owner's look: iOS style, dark. Other looks: { tt_ui: 'glass' } / { tt_dark: 'light' } etc.
+const LOOK = { tt_ui: 'corp', tt_sky: '0', tt_dark: 'dark', rudy_ios: '1', rudy_fab_hint: '1' };
+
+// Opens index.html signed in as `user` with `records` and `employees`, Firebase offline. Returns { ctx, p, errors }.
+async function openApp(browser, o) {
+  o = Object.assign({ width: 375, height: 812, time: '2026-11-28T19:19:00+02:00', user: WORKER,
+    employees: [ADMIN, WORKER, WORKER2], records: [], storage: {}, settle: 4000 }, o || {});
+  const ctx = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.dpr || 1, timezoneId: o.tz || 'Asia/Jerusalem' });
+  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
+  await ctx.routeWebSocket(FB_WS, ws => ws.close());
+  await ctx.clock.install({ time: new Date(o.time) });
+  if (!o.fixedClock) await ctx.clock.resume();
+  const p = await ctx.newPage(); const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, Object.assign({}, LOOK, o.storage));
+  await p.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
+  await p.evaluate(({ emps, uid, recs }) => {
+    try { db.goOffline(); } catch (_) {}
+    employees = emps; curUser = emps.find(e => e.id === uid); records = recs;
+    document.querySelectorAll('#init-overlay,#cinema-splash').forEach(e => e.remove());
+    document.getElementById('login-screen').style.display = 'none'; document.getElementById('app-shell').style.display = 'block';
+    const cs = document.createElement('style');
+    cs.textContent = '#login-screen,#ai-fab,#rb-mic,#rb-bubble,#rudy-offline-banner,#toast-container,.toast{display:none!important}';
+    document.head.appendChild(cs);
+    initApp();
+  }, { emps: o.employees, uid: o.user.id, recs: o.records });
+  await p.waitForTimeout(o.settle);
+  return { ctx, p, errors };
+}
+
+// A month of made-up sessions for one person: every day but Saturday up to `toDay`, `sessions` like [['05:52','12:20'],
+// ['12:57','19:07']]; `skip` days missing; `late` days flagged late.
+function monthRecords(empId, ym, toDay, sessions, opt = {}) {
+  const out = []; const skip = new Set(opt.skip || []), late = new Set(opt.late || []);
+  for (let d = 1; d <= toDay; d++) {
+    const date = `${ym}-${String(d).padStart(2, '0')}`;
+    if (new Date(date + 'T12:00:00').getDay() === 6 || skip.has(d)) continue;
+    sessions.forEach(([a, b], i) => out.push({ id: `${empId}-${d}-${i}`, empId, date, checkIn: a, checkOut: b, otMin: 0, isLate: i === 0 && late.has(d), note: '' }));
+  }
+  return out;
+}
+
+module.exports = { ROOT, INDEX, APP_URL, ok, section, finish, crash, near, regionSource, loadRegions, launch, openApp,
+  monthRecords, ADMIN, WORKER, WORKER2, LOOK, BLOCK, FB_WS };

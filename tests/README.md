@@ -1,0 +1,32 @@
+# RUDY tests
+
+GitHub runs these on every push that touches the app (`🧪 Tests` in the Actions tab). To run them yourself:
+
+```bash
+cd scripts && node run-tests.js            # everything
+cd scripts && node run-tests.js salary     # only files whose name contains "salary"
+```
+
+The UI tests need [Playwright](https://playwright.dev) (`npm install playwright@1.63.0` somewhere on `NODE_PATH`, then
+`npx playwright install chromium`), or `PW_CHROMIUM=/path/to/chromium` to use a Chromium you already have.
+`RUDY_INDEX=/path/to/copy.html` runs them against another copy of index.html.
+
+| File | What it checks |
+|---|---|
+| `unit/pay.test.js` | the pay formula by hand-worked examples: next full hour, −3:00 a normal day, Friday / short days, merged sessions, OT after 8.6 h, ₪35 + ₪44 OT from Nov 2026, ₪35.40 with ×125% / ×150% before, saved formulas, where a day's OT is stored |
+| `unit/deductions.test.js` | income tax, National Insurance, health insurance, housing (648.73 until Aug 2026, 999 from Sep), the 25% cap, net pay, saved figures |
+| `ui/salary.test.js` | the salary page's deductions card and settings, dark 375 pt and light 320 pt |
+| `ui/report.test.js` | the work-time report: the admin's "whose report?" list, a teammate's report, the month the AI asked for |
+| `ui/exports.test.js` | Excel and CSV: one row per day, hours as numbers, totals = the salary page, the CSV byte-order mark |
+| `ui/checkin.test.js` | the check-in/out buttons and slider: Israel time on a phone in another time zone, double taps, late at 06:05, a tap while loading, yesterday left open |
+| `ui/pages.test.js` | every page for admin and employee in two looks: no page error, sideways scroll, cut-off element or "undefined / NaN" text |
+
+Rules for new tests:
+
+- **Made-up data only** — never a real name, email or record (this repository is public, and so are its Actions logs).
+  `tests/lib/harness.js` has a made-up team (`ADMIN`, `WORKER`, `WORKER2`).
+- **Firebase is never reached**: open the app with `openApp()` from the harness, which blocks Firebase, the AI and the
+  weather service and calls `db.goOffline()`.
+- The pay code is tested from the `// @ts-region-start …` parts of index.html (`loadRegions()`), the same parts the type
+  check covers.
+- Print `✓` / `✗` lines with `ok()` and call `finish()`: a file fails when any check fails.

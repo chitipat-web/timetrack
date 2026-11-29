@@ -1,0 +1,43 @@
+name: 🧪 Tests (pay · deductions · salary · report · exports · check-in/out · pages)
+
+# RUDY's test suite (tests/, run by scripts/run-tests.js): Node unit tests of the pay formula and the legal deductions,
+# then the real app in Chromium with made-up people and records — salary page, work-time report, Excel/CSV,
+# check-in/out buttons, every page in two looks. Firebase, the AI and the weather service are never reached (blocked in
+# every test). Runs on every push that touches the app or the tests, and by hand (Actions → Run workflow). No secrets.
+
+on:
+  push:
+    paths:
+      - 'index.html'
+      - 'sw.js'
+      - 'version.json'
+      - 'tests/**'
+      - 'scripts/run-tests.js'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT: playwright@1.63.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright + Chromium (pinned, outside the repo) and a Thai font
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock --no-audit --no-fund "$PLAYWRIGHT"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf
+
+      - name: Tests
+        working-directory: scripts
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          TZ: Asia/Jerusalem
+        run: node run-tests.js
