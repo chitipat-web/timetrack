@@ -1,0 +1,31 @@
+name: 🔢 Version check (index.html · sw.js · version.json)
+
+# CLAUDE.md §3.1: the version must be the same in every place (sw.js cache names, version and comments,
+# version.json, index.html APP_VERSION), or the iPhones' auto-update breaks. Fails and marks the wrong line if not.
+# Runs on every push that touches one of the three files or the check, and by hand. No secrets.
+# To bump: cd scripts && node bump-version.js vNNN "what changed"
+
+on:
+  push:
+    paths:
+      - 'index.html'
+      - 'sw.js'
+      - 'version.json'
+      - 'scripts/check-version.js'
+      - '.github/workflows/check-version.yml'
+  workflow_dispatch:
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Version check
+        working-directory: scripts
+        run: node check-version.js

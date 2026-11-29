@@ -34,8 +34,20 @@ const RUNTIME_CACHE = 'rudy-runtime-vNNN';
 And `version.json` must contain the matching version, e.g.:
 
 ```json
-{ "version": "NNN" }
+{ "version": "vNNN", "updated": "YYYY-MM-DD" }
 ```
+
+## Tools (scripts/)
+
+- `cd scripts && node bump-version.js vNNN "what changed"` — sets the new version everywhere at once (the three
+  sw.js cache names, `version: 'vNNN'`, the sw.js comments and `[SW vNNN]` logs, the Build line with today's Israel
+  date, version.json `version` + `updated`, index.html `const APP_VERSION`) and then runs the check below.
+  Older version numbers in sw.js comments are left alone. Nothing is committed.
+- `cd scripts && node check-version.js` — exit 1 with the file:line of every place that differs. GitHub Actions runs
+  it on every push touching index.html / sw.js / version.json ("🔢 Version check").
+- `cd scripts && node typecheck.js` — type check of the `// @ts-region-start/end` parts of index.html (TypeScript
+  6.0.3: `npm install --prefix /tmp/ts typescript@6.0.3` then `TS_MODULE=/tmp/ts/node_modules/typescript`). GitHub
+  Actions runs it too ("🔎 Type check").
 
 If the previous release was `v159`, the next release is `v160`. Never reuse a version. Never let the three cache names drift apart — they must all be the same `NNN`.
 

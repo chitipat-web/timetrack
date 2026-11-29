@@ -110,6 +110,8 @@ Run this before assuming the app code is broken:
 | `test-push.js`             | Manual push smoke test                           | `test-push.yml`             |
 | `typecheck.js`             | Type check of index.html's JavaScript (TypeScript 6.0.3, check only — nothing built): the `// @ts-region-start/end <name>` parts, strict; errors as annotations on their index.html line; no secrets | `typecheck.yml` (push touching index.html / the checker, + manual) |
 | `typecheck-globals.d.ts`   | Types for the type check: CDN libraries (firebase, XLSX, Chart, THREE) + RudyRecord / RudyUser / PayCfg / DedCfg | *(read by typecheck.js)* |
+| `check-version.js`         | Fails if the version differs anywhere (sw.js cache names / version / comments / [SW vN] logs, version.json, index.html APP_VERSION) — CLAUDE.md §3.1; annotations on the wrong lines; no secrets | `check-version.yml` (push touching index.html / sw.js / version.json, + manual) |
+| `bump-version.js`          | `node bump-version.js vNNN "note"` sets the new version in every place (+ sw.js Build line, version.json date) and runs check-version.js | *(local tool, no workflow)* |
 | `lib/firebase.js`          | Firebase Admin SDK init (shared)                 | *(library, no workflow)*    |
 | `lib/notify.js`            | web-push fan-out helper (shared)                 | *(library, no workflow)*    |
 | `lib/ai-content.js`        | Gemini-powered email body generation (shared)    | *(library, no workflow)*    |
