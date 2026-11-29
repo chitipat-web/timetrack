@@ -2364,8 +2364,8 @@ body.dark .punct-card{
 .status-grid{ display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
 
 /* Compare card (admin dashboard) */
-.compare-wrap{ display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; padding:10px 0; }
-.compare-side{ text-align:center; }
+.compare-wrap{ display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; padding:10px 0; }   /* v439: two equal sides (was 1fr auto 1fr for a middle arrow that is gone) */
+.compare-side{ text-align:center; min-width:0; }
 .compare-label{ font-size:10px; color:var(--ink-4); text-transform:uppercase; letter-spacing:0.05em; font-weight:700; margin-bottom:4px; }
 .compare-sub{ font-size:11px; color:var(--ink-3); }
 .compare-pct{
@@ -3904,12 +3904,12 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
       <div class="ha-chip green">
         <div class="ha-chip-icon"><svg class="ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <div class="ha-chip-label">ทำงาน</div>
-        <div class="ha-chip-value"><span id="s-hours"><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span><span class="u"></span></div>
+        <div class="ha-chip-value"><span id="s-hours"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></span><span class="u"></span></div>
       </div>
       <div class="ha-chip orange">
         <div class="ha-chip-icon">⚡</div>
         <div class="ha-chip-label">โอที</div>
-        <div class="ha-chip-value"><span id="s-ot"><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span><span class="u"></span></div>
+        <div class="ha-chip-value"><span id="s-ot"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></span><span class="u"></span></div>
       </div>
       <div class="ha-chip purple">
         <div class="ha-chip-icon">🔄</div>
@@ -3997,7 +3997,7 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
       <div class="ha-week-head">
         <div>
           <div class="ha-week-lbl">รวม</div>
-          <div class="ha-week-val"><span id="ha-week-total"><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span><span class="u"></span></div>
+          <div class="ha-week-val"><span id="ha-week-total"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></span><span class="u"></span></div>
           <div class="ha-week-delta" id="ha-week-delta">↑ +0%</div>
         </div>
         <div class="ha-week-period" id="ha-week-period"></div>
@@ -5243,9 +5243,9 @@ function calcHours(i,o){
 // uses hours:minutes (226:11) instead, as attendance reports do.
 // fmtHM = HTML (small units) for big stat numbers; fmtHMt = plain text for inline text, toasts, notifications and textContent.
 function _hmParts(totalMin){ const m=Math.max(0,Math.round(totalMin||0)); return [Math.floor(m/60), m%60]; }
-function fmtHM(totalMin){
-  const [h,n]=_hmParts(totalMin), u=t=>`<small style="font-size:.55em">${t}</small>`;
-  return `<span style="white-space:nowrap">${h?h+u(' ชม.'):''}${h&&n?' ':''}${n||!h?n+u(' นาที'):''}</span>`;
+function fmtHM(totalMin){   // the hours and the minutes each stay whole; where there is no room the minutes go to a second line
+  const [h,n]=_hmParts(totalMin), u=t=>`<small style="font-size:.55em">${t}</small>`, g=x=>`<span style="white-space:nowrap">${x}</span>`;
+  return `<span>${h?g(h+u(' ชม.')):''}${h&&n?' ':''}${n||!h?g(n+u(' นาที')):''}</span>`;
 }
 function fmtHMt(totalMin){   // the spaces are no-break spaces: "243 ชม. 50 / นาที" never splits across two lines
   const [h,n]=_hmParts(totalMin), S='\u00A0';
@@ -7167,8 +7167,8 @@ function renderStats(){
 
   document.getElementById('month-summary').innerHTML=`
     <div class="sum-card"><div class="sum-val c-blue" id="anim-days">0</div><div class="sum-lbl">วันที่มา</div></div>
-    <div class="sum-card"><div class="sum-val c-green" id="anim-hrs"><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></div><div class="sum-lbl">ชม.รวม</div></div>
-    <div class="sum-card"><div class="sum-val c-orange" id="anim-ot"><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></div><div class="sum-lbl">ชม.โอที</div></div>
+    <div class="sum-card"><div class="sum-val c-green" id="anim-hrs"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></div><div class="sum-lbl">ชม.รวม</div></div>
+    <div class="sum-card"><div class="sum-val c-orange" id="anim-ot"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></div><div class="sum-lbl">ชม.โอที</div></div>
     <div class="sum-card"><div class="sum-val c-red" id="anim-late">0</div><div class="sum-lbl">ครั้งสาย</div></div>`;
   // Roll-up animation
   setTimeout(()=>{

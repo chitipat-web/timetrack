@@ -1,7 +1,7 @@
 // =============================================================
 // RUDY · Service Worker v439
 // Cache: rudy-static-v439, firebase-v439
-// Build: 2026-11-28 · v439 — app screens show hours as "10 ชม. 7 นาที" (standard Thai units) instead of "10ช 07น"
+// Build: 2026-11-29 · v439 — app screens show hours as "10 ชม. 7 นาที" (standard Thai units) instead of "10ช 07น"
 // =============================================================
 
 const STATIC_CACHE  = 'rudy-static-v439';
