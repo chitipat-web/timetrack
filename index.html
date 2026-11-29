@@ -2366,6 +2366,7 @@ body.dark .punct-card{
 /* Compare card (admin dashboard) */
 .compare-wrap{ display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; padding:10px 0; }   /* v439: two equal sides (was 1fr auto 1fr for a middle arrow that is gone) */
 .compare-side{ text-align:center; min-width:0; }
+.sum-paid{ font-size:11px; color:var(--ink-3); margin-top:2px; font-variant-numeric:tabular-nums; }   /* v440: paid hours under the clock hours */
 .compare-label{ font-size:10px; color:var(--ink-4); text-transform:uppercase; letter-spacing:0.05em; font-weight:700; margin-bottom:4px; }
 .compare-sub{ font-size:11px; color:var(--ink-3); }
 .compare-pct{
@@ -3133,6 +3134,7 @@ body:not(.dark) .ha-week{ background:rgba(255,255,255,0.55); border-color:rgba(2
 .ha-week-delta{ display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700; color:#5BFFB5;
   background:rgba(48,209,88,0.15); padding:2px 8px; border-radius:99px; margin-top:5px; border:0.5px solid rgba(48,209,88,0.3); }
 body:not(.dark) .ha-week-delta{ color:#1F9D40; }
+.ha-week-avg{ font-size:12px; color:var(--ink-3); margin-top:6px; font-variant-numeric:tabular-nums; }   /* v440 */
 .ha-week-period{ text-align:right; font-size:10px; color:var(--ink-3); font-weight:600; letter-spacing:0.04em; text-transform:uppercase; }
 .ha-week-period strong{ display:block; font-family:var(--font-display); font-size:14px; color:var(--ink); font-weight:700; margin-top:1px; letter-spacing:0; text-transform:none; }
 .ha-bars{ display:flex; gap:6px; align-items:flex-end; height:72px; }
@@ -3999,6 +4001,7 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
           <div class="ha-week-lbl">รวม</div>
           <div class="ha-week-val"><span id="ha-week-total"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></span><span class="u"></span></div>
           <div class="ha-week-delta" id="ha-week-delta">↑ +0%</div>
+          <div class="ha-week-avg" id="ha-week-avg" style="display:none"></div><!-- v440: the average per finished day -->
         </div>
         <div class="ha-week-period" id="ha-week-period"></div>
       </div>
@@ -6102,17 +6105,17 @@ function renderComparisonChart(empId, year, month){
       <div class="compare-side last">
         <div class="compare-label">เดือนที่แล้ว</div>
         <div class="compare-val">${fmtHM(last.hours*60)}</div>
-        <div class="compare-sub">ชม. รวม</div>
+        <div class="compare-sub">ชม.ตามบัตร</div>
       </div>
       <div class="compare-side this">
         <div class="compare-label">เดือนนี้</div>
         <div class="compare-val">${fmtHM(cur.hours*60)}</div>
-        <div class="compare-sub">ชม. รวม</div>
+        <div class="compare-sub">ชม.ตามบัตร</div>
       </div>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
       <div style="flex:1;text-align:center"><div style="font-size:10px;color:var(--text3)">วันที่มา</div>${badge(dPct)}</div>
-      <div style="flex:1;text-align:center"><div style="font-size:10px;color:var(--text3)">ชม.รวม</div>${badge(hPct)}</div>
+      <div style="flex:1;text-align:center"><div style="font-size:10px;color:var(--text3)">ชม.ตามบัตร</div>${badge(hPct)}</div>
       <div style="flex:1;text-align:center"><div style="font-size:10px;color:var(--text3)">OT</div>${badge(oPct)}</div>
     </div>
   </div>`;
@@ -7165,9 +7168,12 @@ function renderStats(){
   const totalOT=comp.reduce((s,r)=>s+(r.otMin||0),0);
   const lateCount=Object.values(byDate).filter(rs=>rs.some(r=>r.isLate)).length;
 
+  // v440: the big hours number is clock time on the card; the paid hours (salary page / report) go under it, so the
+  // two pages don't look like they disagree
+  let paidMin=0; try{ if(typeof salMonthStats==='function') paidMin=salMonthStats(curUser.id,month,year).paidH*60; }catch(e){}
   document.getElementById('month-summary').innerHTML=`
     <div class="sum-card"><div class="sum-val c-blue" id="anim-days">0</div><div class="sum-lbl">วันที่มา</div></div>
-    <div class="sum-card"><div class="sum-val c-green" id="anim-hrs"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></div><div class="sum-lbl">ชม.รวม</div></div>
+    <div class="sum-card"><div class="sum-val c-green" id="anim-hrs"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></div><div class="sum-lbl">ชม.ตามบัตร</div><div class="sum-paid">คิดเงิน ${fmtHMt(paidMin)}</div></div>
     <div class="sum-card"><div class="sum-val c-orange" id="anim-ot"><span><span style="white-space:nowrap">0<small style="font-size:.55em"> นาที</small></span></span></div><div class="sum-lbl">ชม.โอที</div></div>
     <div class="sum-card"><div class="sum-val c-red" id="anim-late">0</div><div class="sum-lbl">ครั้งสาย</div></div>`;
   // Roll-up animation
@@ -7535,7 +7541,7 @@ function renderSummary() {
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
         <div style="text-align:center"><div style="font-family:var(--mono);font-size:16px;font-weight:500;color:var(--accent2)">${days}</div><div style="font-size:10px;color:var(--text3)">วันมา</div></div>
-        <div style="text-align:center"><div style="font-family:var(--mono);font-size:16px;font-weight:500;color:var(--accent2)">${fmtHM(totalH*60)}</div><div style="font-size:10px;color:var(--text3)">ชม.รวม</div></div>
+        <div style="text-align:center"><div style="font-family:var(--mono);font-size:16px;font-weight:500;color:var(--accent2)">${fmtHM(totalH*60)}</div><div style="font-size:10px;color:var(--text3)">ชม.ตามบัตร</div></div>
         <div style="text-align:center"><div style="font-family:var(--mono);font-size:16px;font-weight:500;color:var(--accent2)">${pct}%</div><div style="font-size:10px;color:var(--text3)">อัตรามา</div></div>
       </div>
       <div style="height:4px;background:var(--border);border-radius:2px;margin-top:10px;overflow:hidden">
@@ -7818,7 +7824,7 @@ function renderSalary(){
       <div class="section-title">📊 สรุป ${mons[month]} ${year+543}</div>
       <div class="sum-grid">
         <div class="sum-card"><div class="sum-val c-blue">${salary.toLocaleString('th-TH')}</div><div class="sum-lbl">เงินเดือน (₪)</div></div>
-        <div class="sum-card"><div class="sum-val c-green">${fmtHM(totalH*60)}</div><div class="sum-lbl">ชม.ทำงานรวม</div></div>
+        <div class="sum-card"><div class="sum-val c-green">${fmtHM(totalH*60)}</div><div class="sum-lbl">ชม.ตามบัตร</div></div>
         <div class="sum-card"><div class="sum-val c-orange">${fmtHM(totalOTH*60)}</div><div class="sum-lbl">ชม.โอที</div></div>
         <div class="sum-card"><div class="sum-val c-purple">${days}</div><div class="sum-lbl">วันที่มา</div></div>
       </div>
@@ -11370,7 +11376,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v439';
+const APP_VERSION = 'v440';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -12325,7 +12331,7 @@ function renderMiniTrendChart(containerId) {
   const total = days.reduce((a,d)=>a+d.hrs,0), otTot = days.reduce((a,d)=>a+d.ot,0);
   el.innerHTML = `
     <div class="mc2">
-      <div class="mc2-head"><span class="mc2-title">ชม.ทำงาน 7 วันล่าสุด</span><span class="mc2-sum">รวม <b>${fmt(total)}</b>${otTot>0?` · OT <b class="mc2-ot-t">${fmt(otTot)}</b>`:''}</span></div>
+      <div class="mc2-head"><span class="mc2-title">ชม.ทำงาน 7 วันล่าสุด</span><span class="mc2-sum">รวม <b>${fmtHMt(total*60)}</b>${otTot>0?` · OT <b class="mc2-ot-t">${fmtHMt(otTot*60)}</b>`:''}</span></div>
       <div class="mc2-bars">
         ${days.map(d => {
           const h = d.hrs > 0 ? Math.max(6, d.hrs/maxH*100) : 0;
@@ -15209,11 +15215,14 @@ if('serviceWorker' in navigator) {
           col.querySelector('.wk-bar').style.height = (h > 0 ? Math.max(6, h / scale * 100) : 0).toFixed(1) + '%';
           col.querySelector('.wk-ot').style.height = (h > 0 ? ot / h * 100 : 0).toFixed(1) + '%';
         });
-        const avgEl = box.querySelector('.wk-avg');
+        const avgEl = box.querySelector('.wk-avg'), avgTx = document.getElementById('ha-week-avg');
         if(avgEl){
           const show = doneN >= 2;   // one day's "average" would just repeat its bar
           avgEl.style.display = show ? '' : 'none';
-          if(show){ const avg = doneSum / doneN; avgEl.style.bottom = (avg / scale * 100).toFixed(1) + '%'; avgEl.firstChild.textContent = 'เฉลี่ย ' + fmt(avg); }
+          if(avgTx) avgTx.style.display = show ? '' : 'none';
+          // v440: the figure goes in the card head; on the line, "เฉลี่ย 12 ชม. 33 นาที" ran into today's bar
+          if(show){ const avg = doneSum / doneN; avgEl.style.bottom = (avg / scale * 100).toFixed(1) + '%'; avgEl.firstChild.textContent = 'เฉลี่ย';
+            if(avgTx) avgTx.textContent = 'เฉลี่ย ' + fmtHMt(avg * 60) + ' ต่อวัน'; }
         }
       }
 
@@ -22557,9 +22566,9 @@ html body #ai-fab#ai-fab.fab-tuck{ transform:translateX(70%) rotate(-10deg) !imp
 <style id="minichart-v317">
 /* v317: 7-day hours chart (history page) */
 .mc2{ margin:10px 0 14px; padding:12px 12px 10px; border-radius:18px; background:var(--glass-3, rgba(255,255,255,0.06)); border:1px solid var(--glass-border, rgba(255,255,255,0.12)); }
-.mc2-head{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px; }
+.mc2-head{ display:flex; justify-content:space-between; align-items:baseline; gap:2px 8px; margin-bottom:8px; flex-wrap:wrap; }   /* v440: a longer total may go under the title */
 .mc2-title{ font-size:13px; font-weight:700; color:var(--ink); }
-.mc2-sum{ font-size:11.5px; color:var(--ink-3); white-space:nowrap; }
+.mc2-sum{ font-size:11.5px; color:var(--ink-3); margin-left:auto; text-align:right; }   /* v440: figures keep together (no-break spaces) */
 .mc2-sum b{ color:var(--ink); font-weight:700; }
 .mc2-sum b.mc2-ot-t{ color:#FF9F0A; }
 .mc2-bars{ display:flex; gap:6px; height:118px; align-items:stretch; }
@@ -23674,7 +23683,6 @@ body.lite #rudy-island .isl-dot{ animation:none; }
   'use strict';
   var el = null, closeT = 0;
   function hm(v){ var q = String(v || '').split(':').map(Number); return (q[0] || 0) * 60 + (q[1] || 0); }
-  function dur(m){ m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); }
   function build(){
     el = document.createElement('div'); el.id = 'rudy-island'; el.setAttribute('role', 'status');
     el.innerHTML = '<div class="isl-row1"><span class="isl-dot"></span><span class="isl-a"></span><span class="isl-lbl"></span></div>'
@@ -23702,11 +23710,11 @@ body.lite #rudy-island .isl-dot{ animation:none; }
       if(!el) build();
       var isOT = ot > 0;
       el.classList.toggle('ot', isOT);
-      el.querySelector('.isl-a').textContent = isOT ? 'OT ' + dur(ot) : dur(worked);
+      el.querySelector('.isl-a').textContent = isOT ? 'OT ' + fmtHMt(ot) : fmtHMt(worked);   // v440: "4 ชม. 12 นาที"
       el.querySelector('.isl-lbl').textContent = isOT ? 'ทำงานล่วงเวลา' : 'กำลังทำงาน';
-      el.querySelector('.isl-t').textContent = isOT ? 'OT ' + dur(ot) : dur(worked) + ' ชม.';
+      el.querySelector('.isl-t').innerHTML = isOT ? 'OT ' + fmtHM(ot) : fmtHM(worked);   // big number, small units (fits 320 pt)
       el.querySelector('.isl-s1').textContent = 'เข้า ' + ('0' + Math.floor(first / 60)).slice(-2) + ':' + ('0' + (first % 60)).slice(-2);
-      el.querySelector('.isl-s2').textContent = isOT ? 'อย่าลืมกดออกงานเมื่อเสร็จ' : (now < endMin ? 'อีก ' + dur(endMin - now) + ' ชม. ถึงเวลาเลิกงาน' : 'ใกล้ครบเวลาแล้ว');
+      el.querySelector('.isl-s2').textContent = isOT ? 'อย่าลืมกดออกงานเมื่อเสร็จ' : (now < endMin ? 'อีก ' + fmtHMt(endMin - now) + ' ถึงเวลาเลิกงาน' : 'ใกล้ครบเวลาแล้ว');
       var pct = isOT ? 100 : Math.max(0, Math.min(100, (now - startMin) / Math.max(1, endMin - startMin) * 100));
       el.querySelector('.isl-bar i').style.width = pct.toFixed(1) + '%';
       if(!el.classList.contains('show')) el.classList.add('show');
