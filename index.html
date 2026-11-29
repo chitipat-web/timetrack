@@ -7667,9 +7667,9 @@ function _parseBrk(v){
   return out;
 }
 // y, m (0-11) → the rates of that month; without them → the current rates.
-function getPayCfg(y,m){
+function getPayCfg(y,m,uid){   // v441: uid = whose formula (default: you; someone else's settings are on their phone)
   let c={};
-  try{ c=JSON.parse(localStorage.getItem(`tt_sal_cfg_${curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
+  try{ c=JSON.parse(localStorage.getItem(`tt_sal_cfg_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
   if(!(c.v>=2)) delete c.rate;               // v359: a rate saved before Nov 2026 was the old ₪35.40
   const o=Object.assign({},PAY_DEFAULT,c);
   ['rate','otRate','dN','dF','otAfter'].forEach(k=>{ const v=Number(o[k]); o[k]=isFinite(v)&&v>=0?v:PAY_DEFAULT[k]; });
@@ -8047,27 +8047,32 @@ function exportCSV(){
   setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug 211234)
 }
 
-function exportPDF(){
+function exportPDF(empId){
+  // v441: an admin / sub-admin first picks whose report (the "ผู้ตรวจสอบ" checks and signs teammates' sheets);
+  // everyone else gets their own. A teammate's paid hours use the app's default pay formula and no salary lines.
+  const staff=(typeof employees!=='undefined'&&Array.isArray(employees))?employees.filter(e=>e&&e.id&&e.name):[];
+  if(empId==null && typeof canView==='function' && canView() && staff.length>1){ showReportPicker(staff); return; }
+  const emp=(empId!=null && staff.find(e=>e.id===empId)) || curUser, self=emp.id===curUser.id;
   const month=parseInt(document.getElementById('stat-month').value);
   const year=parseInt(document.getElementById('stat-year').value);
   const mons=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1});
+  const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===emp.id&&y===year&&m===month+1});
   const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
   const days=Object.keys(byDate).length;
   const lateCount=Object.values(byDate).filter(rs=>rs.some(r=>r.isLate)).length;
-  const sal=getSalInput(month,year);
-  const perH=getPayCfg(year,month).rate.toFixed(2);   // v266: base rate of the pay formula (v359: that month's)
+  const sal=self?getSalInput(month,year):'';   // v441: a teammate's salary is not on this phone
+  const perH=getPayCfg(year,month,emp.id).rate.toFixed(2);   // v266: base rate of the pay formula (v359: that month's)
 
   // v436: every day of the month up to today, so days off and missed days are in the record too (the reason noted for
   // a missed day follows "ขาด"); only exceptions go in หมายเหตุ; columns sized to fit a 320 pt screen (v435's table needed
   // ~361 px: on a 375 pt phone it scrolled sideways and the dates were cut off); signature lines; one A4 page.
   const p2=n=>String(n).padStart(2,'0'), DN=['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'], MS=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const today=todayStr(), hol=getHolidays(), A=window.rudyAbsence||null;
-  let D={has:{},first:''}, am={}; try{ if(A){ D=A.days(curUser.id); am=A.map(curUser.id); } }catch(e){}
+  let D={has:{},first:''}, am={}; try{ if(A){ D=A.days(emp.id); am=A.map(emp.id); } }catch(e){}
   let absent=0; const rows=[];
   // v437: hours as the salary page counts them — the same function and that month's pay formula — so the totals here are
   // the pay page's "ชม.ที่คิดเงิน (หลังหัก)" and its OT (paid time above otAfter in a day), not clock time in → out.
-  const pc=getPayCfg(year,month), T=pc.otAfter*60;
+  const pc=getPayCfg(year,month,emp.id), T=pc.otAfter*60;
   let paidT=0, otT=0, o125=0, o150=0, rawT=0;
   // v438: durations as hours:minutes (226:11), the usual form on time-attendance reports, with "หน่วยเวลา" in the
   // header; hours are not zero-padded so a duration (8:04) does not read as a clock time (05:52). The app's screens keep
@@ -8081,7 +8086,7 @@ function exportPDF(){
     const rs=(byDate[ds]||[]).slice().sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
     if(rs.length){
       const done=rs.filter(r=>r.checkIn&&r.checkOut);
-      let pm=0; try{ const dd=done.length?_dayPaidMin(ds,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(curUser.id,ds)):null; if(dd){ pm=dd.min; rawT+=dd.raw; } }catch(e){}
+      let pm=0; try{ const dd=done.length?_dayPaidMin(ds,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(emp.id,ds)):null; if(dd){ pm=dd.min; rawT+=dd.raw; } }catch(e){}
       const om=Math.max(0,pm-T), late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
       paidT+=pm; otT+=om; o125+=Math.min(om,120); o150+=Math.max(om-120,0);
       const note=[late?'<span class="late">สาย</span>':'', out?'':(ds===today?'กำลังทำงาน':'ยังไม่ออก')].filter(Boolean).join(' · ');
@@ -8105,7 +8110,7 @@ function exportPDF(){
       <div><div class="rpt-title">รายงานเวลาทำงาน</div><div class="rpt-period">ประจำเดือน ${mons[month]} ${year+543}</div></div>
       <div class="rpt-brand">RUDY<small>พิมพ์ ${td} ${MS[tm-1]} ${ty+543} ${nowStr()}</small></div>
     </div>
-    <dl class="rpt-who"><dt>ชื่อ</dt><dd>${escHtml(curUser.name)}</dd><dt>แผนก</dt><dd>${escHtml(curUser.dept||'—')}</dd>${sal?`<dt>เงินเดือน</dt><dd>₪${parseFloat(sal).toLocaleString('th-TH')}</dd><dt>ค่าแรง/ชม.</dt><dd>₪${perH}</dd>`:''}<dt>หน่วยเวลา</dt><dd>ชั่วโมง:นาที</dd></dl>
+    <dl class="rpt-who"><dt>ชื่อ</dt><dd>${escHtml(emp.name)}</dd><dt>แผนก</dt><dd>${escHtml(emp.dept||'—')}</dd>${sal?`<dt>เงินเดือน</dt><dd>₪${parseFloat(sal).toLocaleString('th-TH')}</dd><dt>ค่าแรง/ชม.</dt><dd>₪${perH}</dd>`:''}<dt>หน่วยเวลา</dt><dd>ชั่วโมง:นาที</dd></dl>
     <div class="rpt-kpi">
       <div class="rpt-k big"><b>${HM(paidT)}</b><span>ชม.คิดเงิน</span></div>
       <div class="rpt-k big"><b>${HM(otT)}</b><span>OT</span></div>
@@ -8118,16 +8123,16 @@ function exportPDF(){
       <tbody>${rows.join('')||'<tr><td colspan="6" class="note">ไม่มีข้อมูลในเดือนนี้</td></tr>'}</tbody>
       <tfoot><tr><td colspan="3">รวม ${days} วัน</td><td class="n">${HM(paidT)}</td><td class="n">${HM(otT)}</td><td></td></tr></tfoot>
     </table>
-    <div class="rpt-calc">ชม.ตามบัตร ${B(rawT)} → ชม.ที่คิดเงิน (หลังหัก) ${B(paidT)} (${(paidT/60).toFixed(2)} ชม.) = ชม.ปกติ ${B(paidT-otT)} + ${pc.otRate>0?'ล่วงเวลา '+B(otT):'ล่วงเวลา ×125% '+B(o125)+' + ×150% '+B(o150)}<small>สูตรเดียวกับหน้าเงินเดือน: ${rule}</small></div>
+    <div class="rpt-calc">ชม.ตามบัตร ${B(rawT)} → ชม.ที่คิดเงิน (หลังหัก) ${B(paidT)} (${(paidT/60).toFixed(2)} ชม.) = ชม.ปกติ ${B(paidT-otT)} + ${pc.otRate>0?'ล่วงเวลา '+B(otT):'ล่วงเวลา ×125% '+B(o125)+' + ×150% '+B(o150)}<small>${self?'สูตรเดียวกับหน้าเงินเดือน':'สูตรคิดเงินมาตรฐานของแอป'}: ${rule}</small></div>
     <div class="rpt-sign"><div>ลงชื่อพนักงาน<small>วันที่ ........................</small></div><div>ลงชื่อผู้ตรวจสอบ<small>วันที่ ........................</small></div></div>`;
   // v435: shown inside the app, in a full-screen sheet with ✕ ปิด. It used to open with window.open(): an iPhone home-screen
   // app has no address bar or back button, so that new window could only be left by quitting the app.
-  showReport(`รายงาน ${curUser.name} ${mons[month]} ${year+543}`, body);
+  showReport(`รายงาน ${emp.name} ${mons[month]} ${year+543}`, body);
 }
 // v435: a printable report in a full-screen sheet inside the app — ✕ ปิด (or Esc) goes back, 🖨️ prints or saves a PDF
 // with window.print(); the print rules (style block "report-v435") print only the report. Built once, then reused.
 // It is a .modal-overlay, so the app's tab swipes, nudges and mic stand down while it is up.
-function showReport(title, html){
+function showReport(title, html, picking){   // v441: picking = the admin's "whose report?" list
   try {
     let ov = document.getElementById('rpt-ov');
     if(!ov){
@@ -8137,6 +8142,7 @@ function showReport(title, html){
       ov.innerHTML = '<div class="rpt-bar"><button type="button" class="rpt-close" data-rpt="close">✕ ปิด</button>'
         + '<button type="button" class="rpt-print" data-rpt="print">🖨️ พิมพ์ / บันทึก PDF</button></div><div class="rpt-page"></div>';
       ov.addEventListener('click', e => {
+        const pk = e.target && e.target.closest ? e.target.closest('[data-rpt-emp]') : null; if(pk){ exportPDF(pk.getAttribute('data-rpt-emp')); return; }   // v441: the admin's pick
         const b = e.target && e.target.closest ? e.target.closest('[data-rpt]') : null; if(!b) return;
         if(b.getAttribute('data-rpt') === 'close') closeReport();
         else { try { window.print(); } catch(_){ showToast('พิมพ์ไม่ได้บนเครื่องนี้', 'warning'); } }
@@ -8146,12 +8152,20 @@ function showReport(title, html){
       document.addEventListener('keydown', e => { if(e.key === 'Escape' && ov.classList.contains('open')) closeReport(); });
       document.body.appendChild(ov);
     }
-    ov.querySelector('.rpt-page').innerHTML = html;
+    ov.querySelector('.rpt-page').innerHTML = html; ov.classList.toggle('rpt-choose', !!picking);
     if(!ov.classList.contains('open')) ov.setAttribute('data-title', document.title);   // the PDF is named after the page title
     document.title = title;
     ov.classList.add('open');
     ov.scrollTop = 0;
   } catch(e){ console.warn('[report]', e); showToast('เปิดรายงานไม่ได้', 'error'); }
+}
+// v441: "ออกรายงานของใคร" — the team in the report sheet (you first); a tap opens that person's report in the same sheet
+function showReportPicker(staff){
+  const me=curUser&&curUser.id, month=parseInt(document.getElementById('stat-month').value), year=parseInt(document.getElementById('stat-year').value);
+  let mon=''; try{ mon=new Date(year,month,1).toLocaleDateString('th-TH',{month:'long'}); }catch(e){}
+  const list=staff.slice().sort((a,b)=>a.id===me?-1:b.id===me?1:String(a.name).localeCompare(String(b.name),'th'));
+  showReport('เลือกรายงาน', `<div class="rpt-title">ออกรายงานของใคร</div><div class="rpt-period">ประจำเดือน ${escHtml(mon)} ${year+543}</div>
+    <div class="rpt-pick-list">${list.map(e=>`<button type="button" class="rpt-pick-btn" data-rpt-emp="${escHtml(e.id)}"><b>${escHtml(e.name)}${e.id===me?' (ฉัน)':''}</b><span>${escHtml(e.dept||'')}</span></button>`).join('')}</div>`, true);
 }
 function closeReport(){
   const ov = document.getElementById('rpt-ov'); if(!ov) return;
@@ -27279,6 +27293,14 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
 #rpt-ov .rpt-sign{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:44px; font-size:12px; color:#374151; text-align:center; }
 #rpt-ov .rpt-sign div{ border-top:1px solid #9ca3af; padding-top:6px; }
 #rpt-ov .rpt-sign small{ display:block; color:#9ca3af; margin-top:2px; }
+/* v441: the admin's "whose report?" list (no print button while picking) */
+#rpt-ov.rpt-choose .rpt-print{ display:none; }
+#rpt-ov .rpt-pick-list{ display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+#rpt-ov .rpt-pick-btn{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; padding:12px 14px; border:1px solid #e5e7eb; border-radius:12px;
+  background:#f9fafb; color:#111827; font:inherit; font-size:15px; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+#rpt-ov .rpt-pick-btn b{ font-weight:700; overflow-wrap:anywhere; }
+#rpt-ov .rpt-pick-btn span{ font-size:12px; color:#6b7280; }
+#rpt-ov .rpt-pick-btn:active{ background:#eef2ff; }
 /* printing while the report is up: only the report, on white, across as many pages as it needs */
 @media print{
   @page{ margin:12mm; }

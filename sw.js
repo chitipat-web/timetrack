@@ -1,7 +1,7 @@
 // =============================================================
 // RUDY · Service Worker v440
 // Cache: rudy-static-v440, firebase-v440
-// Build: 2026-11-29 · v440 — "ชม.ตามบัตร" + paid hours on the stats page; chart totals, week average and status pill in "ชม. นาที"
+// Build: 2026-11-29 · v440 — "ชม.ตามบัตร" + paid hours on the stats page; totals in "ชม. นาที"; admin prints a teammate's report
 // =============================================================
 
 const STATIC_CACHE  = 'rudy-static-v440';
