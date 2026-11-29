@@ -7666,7 +7666,7 @@ function _parseBrk(v){
   return out;
 }
 // y, m (0-11) → the rates of that month; without them → the current rates.
-function getPayCfg(y,m,uid){   // v441: uid = whose formula (default: you; someone else's settings are on their phone)
+function getPayCfg(y,m,uid){   // v440: uid = whose formula (default: you; someone else's settings are on their phone)
   let c={};
   try{ c=JSON.parse(localStorage.getItem(`tt_sal_cfg_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
   if(!(c.v>=2)) delete c.rate;               // v359: a rate saved before Nov 2026 was the old ₪35.40
@@ -8021,7 +8021,7 @@ function exportCSV(){
   const rows=_exportDays(month,year);
   if(!rows.length){showToast('ไม่มีข้อมูล','warning');return}
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""').replace(/[\r\n]+/g,' ')+'"';
-  let csv='﻿';
+  let csv='\uFEFF';
   csv+=`รายงานเวลาทำงาน - ${curUser.name} - ${mons[month]} ${year+543}\n`;
   csv+=`ชั่วโมงเป็นทศนิยม (10.50 = 10 ชม. 30 นาที) · คิดเงินตามสูตรในหน้าเงินเดือน\n\n`;
   csv+='วันที่,วัน,เข้า,ออก,ชม.ตามบัตร,ชม.คิดเงิน,ชม.ปกติ,OT (ชม.),สถานะ,หมายเหตุ\n';
@@ -8036,23 +8036,26 @@ function exportCSV(){
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=url;a.download=`RUDY_${curUser.name}_${mons[month]}${year+543}.csv`;a.click();
-  setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug
+  setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug 211234)
 }
 
-function exportPDF(empId){
-  // v441: an admin / sub-admin first picks whose report (the "ผู้ตรวจสอบ" checks and signs teammates' sheets);
+function exportPDF(empId, ym){
+  // v440: an admin / sub-admin first picks whose report (the "ผู้ตรวจสอบ" checks and signs teammates' sheets);
   // everyone else gets their own. A teammate's paid hours use the app's default pay formula and no salary lines.
+  // ym = {y, m}: the month the picker was opened for. The AI's export (_aiExport) sets the stats month only while
+  // its call runs, so a pick made later must not read the stats page's month again.
+  const fix=ym&&Number.isInteger(ym.y)&&ym.y>2000&&Number.isInteger(ym.m)&&ym.m>=0&&ym.m<=11;
+  const month=fix?ym.m:parseInt(document.getElementById('stat-month').value);
+  const year=fix?ym.y:parseInt(document.getElementById('stat-year').value);
   const staff=(typeof employees!=='undefined'&&Array.isArray(employees))?employees.filter(e=>e&&e.id&&e.name):[];
-  if(empId==null && typeof canView==='function' && canView() && staff.length>1){ showReportPicker(staff); return; }
+  if(empId==null && typeof canView==='function' && canView() && staff.length>1){ showReportPicker(staff, year, month); return; }
   const emp=(empId!=null && staff.find(e=>e.id===empId)) || curUser, self=emp.id===curUser.id;
-  const month=parseInt(document.getElementById('stat-month').value);
-  const year=parseInt(document.getElementById('stat-year').value);
   const mons=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
   const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===emp.id&&y===year&&m===month+1});
   const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
   const days=Object.keys(byDate).length;
   const lateCount=Object.values(byDate).filter(rs=>rs.some(r=>r.isLate)).length;
-  const sal=self?getSalInput(month,year):'';   // v441: a teammate's salary is not on this phone
+  const sal=self?getSalInput(month,year):'';   // v440: a teammate's salary is not on this phone
   const perH=getPayCfg(year,month,emp.id).rate.toFixed(2);   // v266: base rate of the pay formula (v359: that month's)
 
   // v436: every day of the month up to today, so days off and missed days are in the record too (the reason noted for
@@ -8124,7 +8127,7 @@ function exportPDF(empId){
 // v435: a printable report in a full-screen sheet inside the app — ✕ ปิด (or Esc) goes back, 🖨️ prints or saves a PDF
 // with window.print(); the print rules (style block "report-v435") print only the report. Built once, then reused.
 // It is a .modal-overlay, so the app's tab swipes, nudges and mic stand down while it is up.
-function showReport(title, html, picking){   // v441: picking = the admin's "whose report?" list
+function showReport(title, html, picking){   // v440: picking = the admin's "whose report?" list
   try {
     let ov = document.getElementById('rpt-ov');
     if(!ov){
@@ -8134,7 +8137,7 @@ function showReport(title, html, picking){   // v441: picking = the admin's "who
       ov.innerHTML = '<div class="rpt-bar"><button type="button" class="rpt-close" data-rpt="close">✕ ปิด</button>'
         + '<button type="button" class="rpt-print" data-rpt="print">🖨️ พิมพ์ / บันทึก PDF</button></div><div class="rpt-page"></div>';
       ov.addEventListener('click', e => {
-        const pk = e.target && e.target.closest ? e.target.closest('[data-rpt-emp]') : null; if(pk){ exportPDF(pk.getAttribute('data-rpt-emp')); return; }   // v441: the admin's pick
+        const pk = e.target && e.target.closest ? e.target.closest('[data-rpt-emp]') : null; if(pk){ exportPDF(pk.getAttribute('data-rpt-emp'), { y:+pk.getAttribute('data-rpt-y'), m:+pk.getAttribute('data-rpt-m') }); return; }   // v440: the admin's pick
         const b = e.target && e.target.closest ? e.target.closest('[data-rpt]') : null; if(!b) return;
         if(b.getAttribute('data-rpt') === 'close') closeReport();
         else { try { window.print(); } catch(_){ showToast('พิมพ์ไม่ได้บนเครื่องนี้', 'warning'); } }
@@ -8151,13 +8154,13 @@ function showReport(title, html, picking){   // v441: picking = the admin's "who
     ov.scrollTop = 0;
   } catch(e){ console.warn('[report]', e); showToast('เปิดรายงานไม่ได้', 'error'); }
 }
-// v441: "ออกรายงานของใคร" — the team in the report sheet (you first); a tap opens that person's report in the same sheet
-function showReportPicker(staff){
-  const me=curUser&&curUser.id, month=parseInt(document.getElementById('stat-month').value), year=parseInt(document.getElementById('stat-year').value);
+// v440: "ออกรายงานของใคร" — the team in the report sheet (you first); a tap opens that person's report in the same sheet
+function showReportPicker(staff, year, month){   // year, month: the month exportPDF was asked for (each button keeps it)
+  const me=curUser&&curUser.id;
   let mon=''; try{ mon=new Date(year,month,1).toLocaleDateString('th-TH',{month:'long'}); }catch(e){}
   const list=staff.slice().sort((a,b)=>a.id===me?-1:b.id===me?1:String(a.name).localeCompare(String(b.name),'th'));
   showReport('เลือกรายงาน', `<div class="rpt-title">ออกรายงานของใคร</div><div class="rpt-period">ประจำเดือน ${escHtml(mon)} ${year+543}</div>
-    <div class="rpt-pick-list">${list.map(e=>`<button type="button" class="rpt-pick-btn" data-rpt-emp="${escHtml(e.id)}"><b>${escHtml(e.name)}${e.id===me?' (ฉัน)':''}</b><span>${escHtml(e.dept||'')}</span></button>`).join('')}</div>`, true);
+    <div class="rpt-pick-list">${list.map(e=>`<button type="button" class="rpt-pick-btn" data-rpt-emp="${escHtml(e.id)}" data-rpt-y="${year}" data-rpt-m="${month}"><b>${escHtml(e.name)}${e.id===me?' (ฉัน)':''}</b><span>${escHtml(e.dept||'')}</span></button>`).join('')}</div>`, true);
 }
 function closeReport(){
   const ov = document.getElementById('rpt-ov'); if(!ov) return;
@@ -27285,7 +27288,7 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
 #rpt-ov .rpt-sign{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:44px; font-size:12px; color:#374151; text-align:center; }
 #rpt-ov .rpt-sign div{ border-top:1px solid #9ca3af; padding-top:6px; }
 #rpt-ov .rpt-sign small{ display:block; color:#9ca3af; margin-top:2px; }
-/* v441: the admin's "whose report?" list (no print button while picking) */
+/* v440: the admin's "whose report?" list (no print button while picking) */
 #rpt-ov.rpt-choose .rpt-print{ display:none; }
 #rpt-ov .rpt-pick-list{ display:flex; flex-direction:column; gap:8px; margin-top:14px; }
 #rpt-ov .rpt-pick-btn{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; padding:12px 14px; border:1px solid #e5e7eb; border-radius:12px;
