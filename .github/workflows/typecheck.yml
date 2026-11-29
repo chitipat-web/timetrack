@@ -1,0 +1,37 @@
+name: 🔎 Type check (index.html)
+
+# Checks the JavaScript in index.html with TypeScript — check only: nothing is built, the app is deployed as before.
+# Only the parts marked "// @ts-region-start <name>" … "// @ts-region-end <name>" are checked (strict mode); more parts
+# are marked step by step. Each error is shown on its line of index.html (annotations on the commit) and fails the run.
+# Runs on every push that touches index.html or the checker, and by hand (Actions → Run workflow). No secrets.
+
+on:
+  push:
+    paths:
+      - 'index.html'
+      - 'scripts/typecheck.js'
+      - 'scripts/typecheck-globals.d.ts'
+      - '.github/workflows/typecheck.yml'
+  workflow_dispatch:
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TYPESCRIPT: typescript@6.0.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install TypeScript (pinned, outside the repo)
+        run: npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-package-lock --no-audit --no-fund "$TYPESCRIPT"
+
+      - name: Type check
+        working-directory: scripts
+        env:
+          TS_MODULE: ${{ runner.temp }}/ts/node_modules/typescript
+        run: node typecheck.js

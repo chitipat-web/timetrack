@@ -108,6 +108,8 @@ Run this before assuming the app code is broken:
 | `monthly-backup.js`       | Full RTDB backup (gzip JSON) emailed to admin(s) on the 1st | `monthly-backup.yml` (cron `15 3 1 * *` + manual) |
 | `test-email.js`            | Manual email smoke test                          | `test-email.yml`            |
 | `test-push.js`             | Manual push smoke test                           | `test-push.yml`             |
+| `typecheck.js`             | Type check of index.html's JavaScript (TypeScript 6.0.3, check only — nothing built): the `// @ts-region-start/end <name>` parts, strict; errors as annotations on their index.html line; no secrets | `typecheck.yml` (push touching index.html / the checker, + manual) |
+| `typecheck-globals.d.ts`   | Types for the type check: CDN libraries (firebase, XLSX, Chart, THREE) + RudyRecord / RudyUser / PayCfg / DedCfg | *(read by typecheck.js)* |
 | `lib/firebase.js`          | Firebase Admin SDK init (shared)                 | *(library, no workflow)*    |
 | `lib/notify.js`            | web-push fan-out helper (shared)                 | *(library, no workflow)*    |
 | `lib/ai-content.js`        | Gemini-powered email body generation (shared)    | *(library, no workflow)*    |

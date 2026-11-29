@@ -4786,10 +4786,13 @@ window.addEventListener('unhandledrejection', function(e){
 });
 
 // ========== STATE ==========
+/** @type {RudyUser[]|null} */  // types: scripts/typecheck-globals.d.ts (type check only)
 let employees = JSON.parse(localStorage.getItem('tt_emp')||'null');
+/** @type {RudyRecord[]} */
 let records   = JSON.parse(localStorage.getItem('tt_rec')||'[]');
 let fbURL     = localStorage.getItem('tt_fb')||'';
 let fbConn    = false;
+/** @type {RudyUser} */   // null until someone signs in; the pages run after that
 let curUser   = null;
 let calYear, calMonth;
 let chartH=null, chartOT=null;
@@ -7668,21 +7671,24 @@ function renderTeamSummary(){
 // every OT hour (owner, 1 Nov 2026). Months before keep the rates their payslips were
 // fitted to (₪35.40; OT ×125% for 2 h, then ×150%), so past estimates don't move.
 // otRate 0 = the old ×125%/×150% steps.
+// @ts-region-start pay-formula
 const PAY_DEFAULT={rate:35,otRate:44,dN:180,dF:0,otAfter:8.6,fromStart:true,brk:'09:00-09:20, 12:20-13:00',packBrk:false};
 const PAY_FROM=2026*12+10;                 // Nov 2026 (months counted from 0)
 const PAY_OLD={rate:35.40,otRate:0};       // every month before PAY_FROM
+/** @param {string|null|undefined} v  @returns {Array<[number,number]>} */
 function _parseBrk(v){
-  const out=[]; String(v||'').split(',').forEach(p=>{ const m=p.trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/); if(!m) return;
+  /** @type {Array<[number,number]>} */ const out=[]; String(v||'').split(',').forEach(p=>{ const m=p.trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/); if(!m) return;
     const a=+m[1]*60+ +m[2], b=+m[3]*60+ +m[4]; if(b>a&&b<=1440) out.push([a,b]); });
   return out;
 }
 // y, m (0-11) → the rates of that month; without them → the current rates.
+/** @param {number=} y  @param {number=} m  @param {string=} uid  @returns {PayCfg} */
 function getPayCfg(y,m,uid){   // v440: uid = whose formula (default: you; someone else's settings are on their phone)
-  let c={};
+  /** @type {Record<string,any>} */ let c={};
   try{ c=JSON.parse(localStorage.getItem(`tt_sal_cfg_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
   if(!(c.v>=2)) delete c.rate;               // v359: a rate saved before Nov 2026 was the old ₪35.40
-  const o=Object.assign({},PAY_DEFAULT,c);
-  ['rate','otRate','dN','dF','otAfter'].forEach(k=>{ const v=Number(o[k]); o[k]=isFinite(v)&&v>=0?v:PAY_DEFAULT[k]; });
+  const o=/** @type {PayCfg} */ (Object.assign({},PAY_DEFAULT,c));
+  /** @type {Array<'rate'|'otRate'|'dN'|'dF'|'otAfter'>} */ (['rate','otRate','dN','dF','otAfter']).forEach(k=>{ const v=Number(o[k]); o[k]=isFinite(v)&&v>=0?v:PAY_DEFAULT[k]; });
   o.fromStart=o.fromStart!==false;
   o.packBrk=o.packBrk===true;
   if(typeof o.brk!=='string') o.brk=PAY_DEFAULT.brk;
@@ -7691,8 +7697,11 @@ function getPayCfg(y,m,uid){   // v440: uid = whose formula (default: you; someo
   if(o.old) Object.assign(o,PAY_OLD);
   return o;
 }
+/** @param {number} m  @returns {string} */
 function _hm(m){ return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
+/** @param {string|null|undefined} v  @returns {number} */
 function _tm(v){ if(!v) return 0; const [h,m]=String(v).split(':').map(Number); return (h||0)*60+(m||0); }
+// @ts-region-end pay-formula
 function savePayCfg(){
   const g=id=>document.getElementById(id);
   const c={v:2,rate:parseFloat(g('cfg-rate').value),otRate:g('cfg-otrate')?parseFloat(g('cfg-otrate').value):PAY_DEFAULT.otRate,otAfter:parseFloat(g('cfg-ot').value),dN:Math.round((parseFloat(g('cfg-dn').value)||0)*60),dF:Math.round((parseFloat(g('cfg-df').value)||0)*60),fromStart:!!g('cfg-start').checked,packBrk:!!(g('cfg-pack')&&g('cfg-pack').checked),brk:_parseBrk(g('cfg-brk').value).map(([a,b])=>_hm(a)+'-'+_hm(b)).join(', ')};
@@ -7730,15 +7739,18 @@ function saveDedCfg(){
 }
 function resetDedCfg(){ try{ localStorage.removeItem(`tt_sal_ded_${curUser.id}`); }catch(e){} renderSalary(); }
 // Month pay for one employee under the formula. netH (= paid hours) kept for older callers.
+// @ts-region-start pay-month
 // One day under the pay formula. ss = [[inMin,outMin],...] clocked sessions.
 // Returns paid minutes (after next-full-hour start + deductions) or null.
+/** @param {string} date  @param {number[][]} ss  @param {PayCfg} c  @param {boolean=} forcePack
+ *  @returns {{min:number, raw:number, fri:boolean, pack:boolean}|null} */
 function _dayPaidMin(date,ss,c,forcePack){
   ss=ss.filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]); if(!ss.length) return null;
-  const seg=[]; ss.forEach(x=>{ const l=seg[seg.length-1]; if(l&&x[0]<=l[1]) l[1]=Math.max(l[1],x[1]); else seg.push([x[0],x[1]]); });
+  /** @type {Array<[number,number]>} */ const seg=[]; ss.forEach(x=>{ const l=seg[seg.length-1]; if(l&&x[0]<=l[1]) l[1]=Math.max(l[1],x[1]); else seg.push([x[0],x[1]]); });
   const fri=new Date(date+'T12:00:00').getDay()===5;
   let raw=0; seg.forEach(x=>{ raw+=x[1]-x[0]; });
   if(c.fromStart) seg[0][0]=Math.min(Math.ceil(seg[0][0]/60)*60,seg[0][1]);   // next full hour
-  let min;
+  /** @type {number} */ let min;
   const pack=seg.length>1||!!forcePack;                // v298: or the day is marked โรงแพ็ค (counted for display)
   if(pack&&c.packBrk){                                  // old packing-house rule (opt-in): only break windows removed
     min=0;
@@ -7752,10 +7764,12 @@ function _dayPaidMin(date,ss,c,forcePack){
 }
 // v298: a day marked โรงแพ็ค (record.place==='pack', chosen on the home card).
 // v354: only changes pay when the old packing-house rule (packBrk) is on.
+/** @param {string} empId  @param {string} date  @param {RudyRecord[]=} arr  @returns {boolean} */
 function _isPackDay(empId,date,arr){ return (arr||records).some(r=>r&&r.empId===empId&&r.date===date&&r.place==='pack'); }
 // v277: ONE OT rule app-wide = the pay formula (owner's choice): OT is paid
 // time above otAfter hours in a day, not clock time after 16:30.
 // dayOTMin: OT minutes for a day; nowHM closes an open session at "now".
+/** @param {string} empId  @param {string} date  @param {string=} nowHM  @returns {number} */
 function dayOTMin(empId,date,nowHM){
   const c=getPayCfg();
   const ss=records.filter(r=>r&&r.empId===empId&&r.date===date&&r.checkIn&&(r.checkOut||nowHM))
@@ -7766,18 +7780,19 @@ function dayOTMin(empId,date,nowHM){
 // Store each day's OT on its last completed session (others 0) so every
 // place that sums r.otMin — stats, team page, exports, weekly email — gets
 // the day total. Only for one employee (their own formula). Returns #changed.
+/** @param {RudyRecord[]} arr  @param {string} empId  @returns {number} */
 function _normDayOT(arr,empId){
   let n=0;
   try{
     if(!empId||typeof getPayCfg!=='function') return 0;
-    const byD={};
-    arr.forEach(r=>{ if(r&&r.empId===empId&&r.checkIn&&r.checkOut) (byD[r.date]=byD[r.date]||[]).push(r); });
+    /** @type {Record<string,DoneRecord[]>} */ const byD={};
+    arr.forEach(r=>{ if(r&&r.empId===empId&&r.checkIn&&r.checkOut) (byD[r.date]=byD[r.date]||[]).push(/** @type {DoneRecord} */ (r)); });
     const c=getPayCfg();
     Object.keys(byD).forEach(date=>{
       const rs=byD[date];
       const d=_dayPaidMin(date,rs.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),c,_isPackDay(empId,date,arr));
       const ot=d?Math.max(0,Math.round(d.min-c.otAfter*60)):0;
-      const last=rs.reduce((a,r)=>(!a||r.checkOut>a.checkOut)?r:a,null);
+      const last=rs.reduce((a,r)=>(!a||r.checkOut>a.checkOut)?r:a,/** @type {DoneRecord|null} */ (null));
       rs.forEach(r=>{ const want=r===last?ot:0; if(r.otMin!==want){ r.otMin=want; n++; } });
     });
   }catch(e){ console.warn('[OT] norm:',e); }
@@ -7785,12 +7800,14 @@ function _normDayOT(arr,empId){
 }
 // Admin edits to someone else's records: mark that employee so the next
 // saveRec re-normalises their day OT too (own records are always done).
-const _otTouched=new Set();
+/** @type {Set<string>} */ const _otTouched=new Set();
+/** @param {string} empId */
 function _otTouch(empId){ if(empId) _otTouched.add(empId); }
+/** @param {string} empId  @param {number} month  @param {number} year */
 function salMonthStats(empId,month,year){
   const c=getPayCfg(year,month), T=c.otAfter;   // v359: that month's rates
   const mr=records.filter(r=>{const[y,m]=(r.date||'').split('-').map(Number);return r.empId===empId&&y===year&&m===month+1&&r.checkIn&&r.checkOut});
-  const byDate={};
+  /** @type {Record<string,number[][]>} */ const byDate={};
   mr.forEach(r=>{ (byDate[r.date]=byDate[r.date]||[]).push([_tm(r.checkIn),_tm(r.checkOut)]); });
   let days=0,fridays=0,packDays=0,rawH=0,paidH=0,regH=0,o125H=0,o150H=0;
   Object.keys(byDate).forEach(date=>{
@@ -7826,26 +7843,31 @@ const DED_2026={
     {from:2026*12,   amt:648.73, note:'ภาคเกษตร: ค่าที่พัก 286.55 + ค่าไฟ ค่าน้ำ ภาษีโรงเรือน 362.18'},
     {from:2026*12+8, amt:999,    note:'ภาคใต้: รวมเฟอร์นิเจอร์ เครื่องใช้ไฟฟ้า ค่าน้ำ ภาษีโรงเรือนแล้ว'}]
 };
+/** @param {number} y  @param {number} m */
 function dedHouseMax(y,m){ const k=y*12+m; let r=DED_2026.house[0]; DED_2026.house.forEach(h=>{ if(k>=h.from) r=h; }); return r; }
+/** @param {number} y  @param {number} m  @returns {DedCfg} */
 function dedDefaults(y,m){ return {cp:1,house:dedHouseMax(y,m).amt,hins:DED_2026.hins}; }   // the กรม's figures for that month
+/** @param {string|null=} uid  @param {number=} y  @param {number=} m  @returns {DedCfg} */
 function getDedCfg(uid,y,m){   // the person's own figures (their phone) where they changed one, else the กรม's for that month
   const now=new Date(); if(y==null||m==null){ y=now.getFullYear(); m=now.getMonth(); }
-  let c={}; try{ c=JSON.parse(localStorage.getItem(`tt_sal_ded_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
+  /** @type {Record<string,any>} */ let c={}; try{ c=JSON.parse(localStorage.getItem(`tt_sal_ded_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
   const o=dedDefaults(y,m);
-  ['cp','house','hins'].forEach(k=>{ const v=Number(c[k]); if(c[k]!=null&&c[k]!==''&&isFinite(v)&&v>=0) o[k]=v; });
+  /** @type {Array<'cp'|'house'|'hins'>} */ (['cp','house','hins']).forEach(k=>{ const v=Number(c[k]); if(c[k]!=null&&c[k]!==''&&isFinite(v)&&v>=0) o[k]=v; });
   return o;
 }
 // gross ₪ of month m (0-11) of year y → each deduction rounded to the agora like a payslip, total and net; null before
 // Jan 2026. "over" is the part of housing + health insurance above 25% of the wage, which may not be deducted.
+/** @param {number} gross  @param {number} y  @param {number} m  @param {DedCfg=} cfg */
 function salDeductions(gross,y,m,cfg){
   if(!(y*12+m>=DED_FROM)) return null;
-  const R=DED_2026, hm=dedHouseMax(y,m), c=cfg||getDedCfg(null,y,m), g=Math.max(0,Number(gross)||0), r2=v=>Math.round(v*100)/100;
-  const steps=(tbl)=>{ let t=0, lo=0; tbl.forEach(([hi,rate])=>{ if(g>lo) t+=(Math.min(g,hi)-lo)*rate; lo=hi; }); return t; };
+  const R=DED_2026, hm=dedHouseMax(y,m), c=cfg||getDedCfg(null,y,m), g=Math.max(0,Number(gross)||0), r2=(/** @type {number} */ v)=>Math.round(v*100)/100;
+  const steps=(/** @type {number[][]} */ tbl)=>{ let t=0, lo=0; tbl.forEach(([hi,rate])=>{ if(g>lo) t+=(Math.min(g,hi)-lo)*rate; lo=hi; }); return t; };
   const tax=r2(Math.max(0,steps(R.brackets)-c.cp*R.point)), ni=r2(steps(R.ni)), house=r2(c.house), hins=r2(c.hins);
   const over=r2(Math.max(0,house+hins-g*R.cap)), total=r2(tax+ni+house+hins-over);
   return {gross:g,tax,ni,house,hins,over,total,net:r2(g-total),cp:c.cp,later:y>2026,houseMax:hm.amt,houseNote:hm.note,
     warn:{house:house>hm.amt,hins:hins>R.hins}};
 }
+// @ts-region-end pay-month
 // v264: switching month/year must LOAD that month's pay, not save the box's
 // old value into the newly selected month (it used to copy pay across months).
 function onSalPeriodChange(){
@@ -11487,7 +11509,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v441';
+const APP_VERSION = 'v442';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
