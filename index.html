@@ -7772,6 +7772,39 @@ function salMonthStats(empId,month,year){
   const otMin=mr.reduce((s,r)=>s+(r.otMin||0),0);
   return {days,fridays,packDays,rawH,paidH,netH:paidH,regH,o125H,o150H,pay,rate:c.rate,otRate:c.otRate,otMin};
 }
+// v441: deductions Israeli law allows from a foreign worker's monthly wage (not home nursing, e.g. agriculture), for the
+// salary page's net pay. Sources: Tax Authority monthly table 2026 (after the 2026 widening, from Jan 2026), credit point
+// value 2026; Income Tax Regulations (credits for a foreign worker): 1 point (a woman 1.5); National Insurance rates for
+// a non-resident from 1.1.2026 (employee share); Foreign Workers Administration circular 09/2026: housing (in force
+// 1.9.2026, all sectors) incl. furniture, appliances, water and arnona; health insurance max (and at most 1/3 of the
+// premium); housing + health insurance at most 25% of the month's wage. The figures change every January.
+const DED_FROM=2026*12+8;                  // Sep 2026 (months counted from 0): no verified table before it
+const DED_2026={
+  brackets:[[7010,0.10],[10060,0.14],[19000,0.20],[25100,0.31],[46690,0.35],[Infinity,0.47]],   // ₪ per month, upper limit → rate
+  point:242,                               // one credit point, ₪ per month
+  ni:[[7703,0.001],[51910,0.0087]],        // National Insurance, employee: 0.1% up to 7,703, 0.87% from there to 51,910
+  house:999,                               // housing max: Haifa / South / North, or a mobile home (Center 1,030, Jerusalem 1,095, Tel Aviv 1,257)
+  hins:147.11,                             // health insurance max (home nursing: 168.80)
+  cap:0.25                                 // housing + health insurance ≤ 25% of the wage
+};
+const DED_DEFAULT={cp:1,house:DED_2026.house,hins:DED_2026.hins};
+function getDedCfg(uid){   // the person's own figures (their phone): credit points, housing, health insurance
+  let c={}; try{ c=JSON.parse(localStorage.getItem(`tt_sal_ded_${uid||curUser.id}`)||'{}')||{}; }catch(e){ c={}; }
+  const o=Object.assign({},DED_DEFAULT,c);
+  ['cp','house','hins'].forEach(k=>{ const v=Number(o[k]); o[k]=isFinite(v)&&v>=0?v:DED_DEFAULT[k]; });
+  return o;
+}
+// gross ₪ of month m (0-11) of year y → each deduction rounded to the agora like a payslip, total and net; null before
+// Sep 2026. "over" is the part of housing + health insurance above 25% of the wage, which may not be deducted.
+function salDeductions(gross,y,m,cfg){
+  if(!(y*12+m>=DED_FROM)) return null;
+  const R=DED_2026, c=cfg||getDedCfg(), g=Math.max(0,Number(gross)||0), r2=v=>Math.round(v*100)/100;
+  const steps=(tbl)=>{ let t=0, lo=0; tbl.forEach(([hi,rate])=>{ if(g>lo) t+=(Math.min(g,hi)-lo)*rate; lo=hi; }); return t; };
+  const tax=r2(Math.max(0,steps(R.brackets)-c.cp*R.point)), ni=r2(steps(R.ni)), house=r2(c.house), hins=r2(c.hins);
+  const over=r2(Math.max(0,house+hins-g*R.cap)), total=r2(tax+ni+house+hins-over);
+  return {gross:g,tax,ni,house,hins,over,total,net:r2(g-total),cp:c.cp,later:y>2026,
+    warn:{house:house>R.house,hins:hins>R.hins}};
+}
 // v264: switching month/year must LOAD that month's pay, not save the box's
 // old value into the newly selected month (it used to copy pay across months).
 function onSalPeriodChange(){
@@ -11385,7 +11418,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v440';
+const APP_VERSION = 'v441';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
