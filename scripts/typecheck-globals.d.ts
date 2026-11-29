@@ -6,15 +6,18 @@ declare var XLSX: any;       // SheetJS 0.18.5 (jsDelivr)
 declare var Chart: any;      // Chart.js (jsDelivr)
 declare var THREE: any;      // three.js 0.149.0, loaded on demand (jsDelivr)
 
+// Set as window.<name> = … inside a phase's IIFE (so no inline script declares them by name).
+declare var _placePick: (() => string) | undefined;   // today's workplace on the home card: 'field' | 'pack' | ''
+
 /** One check-in / check-out session (Firebase records/{id}). Only these fields may be used in checked code. */
 type RudyRecord = {
   id?: string;
   empId: string;          // = the person's Firebase Auth uid
   date: string;           // 'YYYY-MM-DD' (Israel)
   checkIn?: string;       // 'HH:MM'
-  checkOut?: string;      // 'HH:MM'; missing while still at work
-  checkInTs?: number;
-  checkOutTs?: number;
+  checkOut?: string | null;   // 'HH:MM'; null / missing while still at work
+  checkInTs?: number | null;   // null on a session typed in by hand
+  checkOutTs?: number | null;
   isLate?: boolean;
   otMin?: number;         // the day's paid OT, stored on the day's last completed session
   note?: string;

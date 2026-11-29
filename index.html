@@ -6451,11 +6451,12 @@ function burst(x, y, emojis) {
   });
 }
 
+// @ts-region-start checkin
 let _lastCheckInTs = 0;
 let _lastCheckOutTs = 0;
 function doCheckIn(){
   // GUARD 1: Disable button INSTANTLY — before any logic. Prevents rapid-tap entirely.
-  const btnIn = document.getElementById('btn-in');
+  const btnIn = /** @type {HTMLButtonElement|null} */ (document.getElementById('btn-in'));
   if (btnIn && btnIn.disabled) return;
   if (btnIn) btnIn.disabled = true;
   // helper: re-enable button on early return (prevents stuck-disabled bug)
@@ -6482,13 +6483,13 @@ function doCheckIn(){
   const t=nowStr();
   // v276: only the day's first check-in can be late (13:00 re-entry after lunch isn't)
   const late=isLate(t) && !records.some(r=>r.empId===curUser.id&&r.date===today&&r.checkIn);
-  const _newRec={id:genRecId(),empId:curUser.id,date:today,checkIn:t,checkInTs:Date.now(),checkOut:null,checkOutTs:null,isLate:late,otMin:0,note:'',lastEditedTs:Date.now()};
+  /** @type {RudyRecord} */ const _newRec={id:genRecId(),empId:curUser.id,date:today,checkIn:t,checkInTs:Date.now(),checkOut:null,checkOutTs:null,isLate:late,otMin:0,note:'',lastEditedTs:Date.now()};
   // v298: today's workplace (สวน / โรงแพ็ค) — drives the pay formula
   try{ const _pl=typeof _placePick==='function'?_placePick():''; if(_pl==='pack'||_pl==='field') _newRec.place=_pl; }catch(_){}
   records.push(_newRec);
   haptic(late ? 'error' : 'success');
   saveRec();
-  document.getElementById('btn-out').disabled=false;
+  /** @type {HTMLButtonElement} */ (document.getElementById('btn-out')).disabled=false;
   showToast(`เข้างาน ${t}${late?' ⚠ สาย':''}`,late?'warning':'success');
   // Button effects removed by user request — keep only haptic + toast + sound
   if(!late) {
@@ -6506,7 +6507,7 @@ function doCheckIn(){
 }
 function doCheckOut(){
   // GUARD 1: Disable button INSTANTLY — before any logic. Prevents rapid-tap entirely.
-  const btnOut = document.getElementById('btn-out');
+  const btnOut = /** @type {HTMLButtonElement|null} */ (document.getElementById('btn-out'));
   if (btnOut && btnOut.disabled) return;
   if (btnOut) btnOut.disabled = true;
   // helper: re-enable button on early return (prevents stuck-disabled bug)
@@ -6543,13 +6544,13 @@ function doCheckOut(){
   }
   const t=nowStr(),ts=Date.now();
   records[idx].checkOut=t;records[idx].checkOutTs=ts;records[idx].lastEditedTs=ts;_normDayOT(records,curUser.id);   // v277: day OT, pay-formula rule
-  haptic(records[idx].otMin>0 ? 'heavy' : 'success');
+  haptic(/** @type {number} */ (records[idx].otMin)>0 ? 'heavy' : 'success');
   saveRec();
-  document.getElementById('btn-in').disabled=false;
+  /** @type {HTMLButtonElement} */ (document.getElementById('btn-in')).disabled=false;
   // v241: compute from the HH:MM strings, not timestamps — a manual entry has
   // checkInTs:null, and (ts - null) produced a garbage ~490,000-hour toast.
   const hrs=fmtHMt(calcHours(records[idx].checkIn, t)*60);
-  showToast(`ออกงาน ${t} — ${hrs}${records[idx].otMin>0?' ⚡ OT!':''}`, 'success');
+  showToast(`ออกงาน ${t} — ${hrs}${/** @type {number} */ (records[idx].otMin)>0?' ⚡ OT!':''}`, 'success');
   // Button effects removed by user request — keep only haptic + toast
   renderHome();
   // Cancel the 5s safety re-enable — renderHome has already set btn-out
@@ -6557,6 +6558,7 @@ function doCheckOut(){
   // for "user has checked out". See the matching note in doCheckIn.
   clearTimeout(_safetyTimerOut);
 }
+// @ts-region-end checkin
 
 // ========== MANUAL ==========
 function addManual(){
@@ -11509,7 +11511,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v442';
+const APP_VERSION = 'v443';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
