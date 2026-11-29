@@ -2,7 +2,7 @@
 // A split day with the slide-to-act thumb on a phone set to Bangkok time (times must still be Israel time), a double
 // tap, late at 06:05 but not at 06:00, a tap while the data is still loading, and yesterday left open.
 'use strict';
-const { ok, section, finish, crash, launch, APP_URL, BLOCK, FB_WS } = require('../lib/harness');
+const { ok, section, finish, crash, launch, watchErrors, APP_URL, BLOCK, FB_WS } = require('../lib/harness');
 
 const U = { id: 'u1', name: 'สมชาย ทดลอง', email: 'worker@example.com', role: 'employee' };
 const D = '2026-11-08', Y = '2026-11-07';   // Sun 8 Nov 2026 (Israel winter time, UTC+2); Sat 7 Nov
@@ -12,8 +12,7 @@ async function boot(b, at, seed, tz = 'Asia/Jerusalem') {
   await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
   await ctx.routeWebSocket(FB_WS, ws => ws.close());
   await ctx.addInitScript(() => { localStorage.setItem('tt_ui', 'corp'); localStorage.setItem('tt_sky', '0'); localStorage.setItem('tt_dark', 'light'); });
-  const p = await ctx.newPage(), errors = [], toasts = [];
-  p.on('pageerror', e => errors.push(e.message));
+  const p = await ctx.newPage(), errors = watchErrors(p), toasts = [];
   await p.exposeFunction('__toast', t => toasts.push(t));
   await p.clock.setFixedTime(new Date(at));
   // the readiness guard (Phase E) starts 0.8 s after the page loads; in real use sign-in takes longer, so the guard is

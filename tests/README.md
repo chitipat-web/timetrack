@@ -11,6 +11,10 @@ The UI tests need [Playwright](https://playwright.dev) (`npm install playwright@
 `npx playwright install chromium`), or `PW_CHROMIUM=/path/to/chromium` to use a Chromium you already have.
 `RUDY_INDEX=/path/to/copy.html` runs them against another copy of index.html.
 
+`RUDY_BROWSER=webkit` runs the UI tests in WebKit — Safari's engine (`npx playwright install webkit` first). GitHub runs
+the whole suite twice on every push, once in Chromium and once in WebKit: WebKit is the closest a Linux machine gets to
+the team's iPhones, though it is still not iOS itself (no home-screen app, no iOS cache).
+
 | File | What it checks |
 |---|---|
 | `unit/pay.test.js` | the pay formula by hand-worked examples: next full hour, −3:00 a normal day, Friday / short days, merged sessions, OT after 8.6 h, ₪35 + ₪44 OT from Nov 2026, ₪35.40 with ×125% / ×150% before, saved formulas, where a day's OT is stored |
@@ -30,3 +34,5 @@ Rules for new tests:
 - The pay code is tested from the `// @ts-region-start …` parts of index.html (`loadRegions()`), the same parts the type
   check covers.
 - Print `✓` / `✗` lines with `ok()` and call `finish()`: a file fails when any check fails.
+- Collect page errors with `watchErrors(page)` (`openApp()` already does): it leaves out only WebKit's notice about the
+  app fetching its own version.json from a file:// page, which the real (https) site never hits.

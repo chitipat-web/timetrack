@@ -43,10 +43,28 @@ function loadRegions(names, exportsList, opts = {}) {
 const BLOCK = /firebasedatabase\.app|firebaseio\.com|identitytoolkit\.googleapis|securetoken\.googleapis|firebaseinstallations\.googleapis|fcmregistrations\.googleapis|generativelanguage\.googleapis|api\.open-meteo\.com|three@0\.149\.0/;
 const FB_WS = /firebasedatabase\.app|firebaseio\.com/;
 
+// RUDY_BROWSER=webkit runs the UI tests in WebKit — Safari's engine, the closest Playwright gets to the team's iPhones
+// (not iOS itself). Default chromium; PW_CHROMIUM = a Chromium binary to use instead of Playwright's.
+const BROWSER = (process.env.RUDY_BROWSER || 'chromium').toLowerCase();
 async function launch() {
-  const { chromium } = require('playwright');
-  return chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined,
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const pw = require('playwright');
+  if (BROWSER !== 'chromium' && BROWSER !== 'webkit') throw new Error('RUDY_BROWSER must be chromium or webkit, not ' + BROWSER);
+  const b = BROWSER === 'webkit' ? await pw.webkit.launch()
+    : await pw.chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  console.log(`(${BROWSER} ${b.version()})`);
+  return b;
+}
+
+// Collects a page's errors (uncaught exceptions). One notice is left out: the tests open index.html as a file, from
+// which no browser lets a page fetch its own files (version.json) — the app catches that, and on the real site (https)
+// the request works — but WebKit still reports it as a page error ("…/version.json?_=… due to access control checks.").
+// Only that notice, and only for a file next to the index.html under test; everything else counts.
+const OWN_FILE_NOTICE = new RegExp(path.dirname(INDEX).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/\\S* due to access control checks\\.$');
+function watchErrors(p) {
+  const errors = [];
+  p.on('pageerror', e => { if (!OWN_FILE_NOTICE.test(e.message)) errors.push(e.message); });
+  return errors;
 }
 
 // Made-up team. The worker's name has markup in it on purpose: it must always show as text.
@@ -66,8 +84,7 @@ async function openApp(browser, o) {
   await ctx.routeWebSocket(FB_WS, ws => ws.close());
   await ctx.clock.install({ time: new Date(o.time) });
   if (!o.fixedClock) await ctx.clock.resume();
-  const p = await ctx.newPage(); const errors = [];
-  p.on('pageerror', e => errors.push(e.message));
+  const p = await ctx.newPage(); const errors = watchErrors(p);
   await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, Object.assign({}, LOOK, o.storage));
   await p.goto(APP_URL, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
@@ -97,5 +114,5 @@ function monthRecords(empId, ym, toDay, sessions, opt = {}) {
   return out;
 }
 
-module.exports = { ROOT, INDEX, APP_URL, ok, section, finish, crash, near, regionSource, loadRegions, launch, openApp,
+module.exports = { ROOT, INDEX, APP_URL, BROWSER, watchErrors, ok, section, finish, crash, near, regionSource, loadRegions, launch, openApp,
   monthRecords, ADMIN, WORKER, WORKER2, LOOK, BLOCK, FB_WS };
