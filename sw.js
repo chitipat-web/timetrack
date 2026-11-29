@@ -1,12 +1,12 @@
 // =============================================================
-// RUDY · Service Worker v443
-// Cache: rudy-static-v443, firebase-v443
-// Build: 2026-11-29 · v443 — type check of the check-in/out code (JSDoc only, same code runs)
+// RUDY · Service Worker v444
+// Cache: rudy-static-v444, firebase-v444
+// Build: 2026-11-29 · v444 — the app never reloads itself after a deploy (update banner instead)
 // =============================================================
 
-const STATIC_CACHE  = 'rudy-static-v443';
-const FIREBASE_CACHE = 'firebase-v443';
-const RUNTIME_CACHE = 'rudy-runtime-v443';
+const STATIC_CACHE  = 'rudy-static-v444';
+const FIREBASE_CACHE = 'firebase-v444';
+const RUNTIME_CACHE = 'rudy-runtime-v444';
 
 // Files to precache (small static assets only — NEVER cache index.html aggressively)
 const PRECACHE_URLS = [
@@ -64,14 +64,14 @@ function shouldBypass(url) {
 // INSTALL — Precache static assets, skipWaiting immediately
 // =============================================================
 self.addEventListener('install', (event) => {
-  console.log('[SW v443] Installing...');
+  console.log('[SW v444] Installing...');
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => {
         return cache.addAll(PRECACHE_URLS).catch(err => {
-          console.warn('[SW v443] Precache partial fail (ok):', err);
+          console.warn('[SW v444] Precache partial fail (ok):', err);
         }).then(() => cache.addAll(SFX_URLS).catch(err => {
-          console.warn('[SW v443] Sound precache failed (ok):', err);
+          console.warn('[SW v444] Sound precache failed (ok):', err);
         }));
       })
       .then(() => self.skipWaiting())
@@ -82,7 +82,7 @@ self.addEventListener('install', (event) => {
 // ACTIVATE — Clear old caches, claim clients
 // =============================================================
 self.addEventListener('activate', (event) => {
-  console.log('[SW v443] Activating...');
+  console.log('[SW v444] Activating...');
   event.waitUntil(
     Promise.all([
       caches.keys().then((names) => {
@@ -91,7 +91,7 @@ self.addEventListener('activate', (event) => {
             // v429: keep the baked 3D icons across updates — the page checks their signature (bake code) and re-bakes only when it changed
             .filter((name) => name !== STATIC_CACHE && name !== FIREBASE_CACHE && name !== RUNTIME_CACHE && name !== 'rudy-icons')
             .map((name) => {
-              console.log('[SW v443] Deleting old cache:', name);
+              console.log('[SW v444] Deleting old cache:', name);
               return caches.delete(name);
             })
         );
@@ -252,7 +252,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (event.data.type === 'GET_VERSION') {
-    if (event.ports[0]) event.ports[0].postMessage({ version: 'v443' });
+    if (event.ports[0]) event.ports[0].postMessage({ version: 'v444' });
     return;
   }
 });
@@ -275,7 +275,7 @@ self.addEventListener('push', (event) => {
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (e) {
-    console.warn('[SW v443] Push parse fail:', e);
+    console.warn('[SW v444] Push parse fail:', e);
   }
 });
 
@@ -295,4 +295,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-console.log('[SW v443] Loaded — AI quota-friendly retry');
+console.log('[SW v444] Loaded — AI quota-friendly retry');

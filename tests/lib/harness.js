@@ -9,11 +9,18 @@ const INDEX = process.env.RUDY_INDEX ? path.resolve(process.env.RUDY_INDEX) : pa
 const APP_URL = 'file://' + INDEX;
 
 // ---- results -------------------------------------------------------------------------------------------------------
-let passes = 0, fails = 0;
+let passes = 0, fails = 0, crashed = false;
 function ok(cond, msg) { if (cond) passes++; else fails++; console.log((cond ? '  ✓ ' : '  ✗ ') + msg); return !!cond; }
 function section(t) { console.log('== ' + t); }
-function finish() { console.log(fails ? `FAIL ${fails} of ${fails + passes}` : `ALL PASS (${passes})`); process.exitCode = fails ? 1 : 0; }
-function crash(e) { console.log('CRASH ' + (e && e.stack || e)); process.exitCode = 1; }
+// A crash always fails the file (it used to pass when no check had failed yet), and ends the process at once: a browser
+// left open by the crash would otherwise keep it — and the GitHub run — waiting until run-tests' 15-minute limit.
+function finish() {
+  const bad = fails > 0 || crashed;
+  console.log(bad ? `FAIL ${fails} of ${fails + passes}${crashed ? ' + a crash' : ''}` : `ALL PASS (${passes})`);
+  process.exitCode = bad ? 1 : 0;
+  if (crashed) process.exit(1);
+}
+function crash(e) { crashed = true; console.log('CRASH ' + (e && e.stack || e)); process.exitCode = 1; }
 const near = (a, b, eps = 0.005) => typeof a === 'number' && Math.abs(a - b) < eps;
 
 // ---- code from index.html, for unit tests --------------------------------------------------------------------------

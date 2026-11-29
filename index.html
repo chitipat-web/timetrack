@@ -11511,7 +11511,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v443';
+const APP_VERSION = 'v444';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -13933,12 +13933,38 @@ if('serviceWorker' in navigator) {
     // message, so the handler was dead code. controllerchange below is the
     // real activation signal.)
 
-    // ----- Reload when new SW takes control (only if we knew about update) -----
+    // ----- A new version's SW took control: never reload under the user (v444) -----
+    // The SW serves index.html network-first, so the first open after a deploy already
+    // runs the new version — but this used to reload it anyway, a second 3-8 s start on
+    // iPhone at every first open after a deploy (reproduced: 2 page loads, both new).
+    // Now: ask the new worker its version. Same as this app → nothing to do. Newer →
+    // this app was open while the deploy landed → the update banner (the owner's choice
+    // over an automatic reload); the next cold start loads the new version by itself.
+    // No answer → nothing (the version.json poll still shows the banner within 5 min).
+    function swVersion(ms) {
+      return new Promise(function(resolve){
+        try {
+          var c = navigator.serviceWorker.controller;
+          if (!c || typeof MessageChannel === 'undefined') return resolve('');
+          var ch = new MessageChannel(), done = false;
+          ch.port1.onmessage = function(e){ if (done) return; done = true; resolve((e.data && e.data.version) || ''); };
+          c.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+          setTimeout(function(){ if (!done) { done = true; resolve(''); } }, ms);
+        } catch(_) { resolve(''); }
+      });
+    }
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       console.log('[SW] controllerchange fired');
-      // Only reload if we explicitly detected a new SW via updatefound
-      // (prevents reload on first-ever SW install)
-      if (_hasNewSW) safeReload('controllerchange');
+      // Only act if we explicitly detected a new SW via updatefound
+      // (not on the first-ever SW install)
+      if (!_hasNewSW) return;
+      swVersion(3000).then(function(v){
+        var running = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '';
+        if (!v) { console.log('[SW] new worker did not say its version — no reload'); return; }
+        if (v === running) { console.log('[SW] new worker ' + v + ' = this app — no reload'); return; }
+        console.log('[SW] new worker ' + v + ', this app ' + running + ' — update banner');
+        showUpdateBanner(v);
+      });
     });
 
     // ═══════════════════════════════════════════════════════════════
