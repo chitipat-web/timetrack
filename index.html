@@ -5254,7 +5254,6 @@ function fmtHMt(totalMin){   // the spaces are no-break spaces: "243 ชม. 50 
   const [h,n]=_hmParts(totalMin), S='\u00A0';
   return h&&n?`${h}${S}ชม.${S}${n}${S}นาที`:h?`${h}${S}ชม.`:`${n}${S}นาที`;
 }
-function fmtHMx(totalMin){ return fmtHMt(totalMin).replace(/\u00A0/g,' '); }   // for Excel / CSV files: ordinary spaces
 // v255: Chart.js options for a chart whose data are hours — y-axis ticks and
 // tooltips show hours + minutes (fmtHMt). Copies cfg so shared cfg objects are not mutated.
 function hmChartOpts(cfg){
@@ -7943,6 +7942,23 @@ function showDayDetail(dateStr,email){
 }
 
 // ========== EXPORT ==========
+// v440: Excel / CSV — one row per day with the report's and the salary page's numbers (salary formula, that month's
+// settings), hours as numbers Excel can add up: decimal hours (10.50 = 10 ชม. 30 นาที), as payroll uses. Kept in exact
+// minutes here: Excel stores the exact hours and shows 2 places (so SUM = the salary page), the CSV writes 4 places.
+function _exportDays(month,year){
+  const pc=getPayCfg(year,month), T=pc.otAfter*60, byDate={};
+  records.filter(r=>{const[y,m]=(r.date||'').split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1})
+    .forEach(r=>{ (byDate[r.date]=byDate[r.date]||[]).push(r); });
+  return Object.keys(byDate).sort().map(date=>{
+    const rs=byDate[date].slice().sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||'')), last=rs[rs.length-1];
+    const done=rs.filter(r=>r.checkIn&&r.checkOut);
+    let raw=0, paid=0; try{ const d=done.length?_dayPaidMin(date,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(curUser.id,date)):null; if(d){ raw=d.raw; paid=d.min; } }catch(e){}
+    const ot=Math.max(0,paid-T);
+    return { date, first:rs[0].checkIn||'', last:last.checkOut||'', raw, paid, reg:paid-ot, ot,   // minutes
+      status:!last.checkOut?'ยังไม่ออก':rs.some(r=>r.isLate)?'สาย':'ตรงเวลา', note:rs.map(r=>r.note).filter(Boolean).join(' / ') };
+  });
+}
+function _exportSum(rows,k){ return rows.reduce((s,r)=>s+r[k],0); }   // minutes
 function exportXLSX(){
   if(typeof XLSX === 'undefined'){
     showToast('กำลังโหลด library กรุณาลองอีกครั้ง','warning');
@@ -7952,60 +7968,42 @@ function exportXLSX(){
   const year=parseInt(document.getElementById('stat-year').value);
   const mons=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const dayNames=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
-  const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1});
-  if(!mr.length){showToast('ไม่มีข้อมูล','warning');return}
-  const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
-
-  // Build data array
+  const rows=_exportDays(month,year);
+  if(!rows.length){showToast('ไม่มีข้อมูล','warning');return}
   const data = [
     [`รายงานเวลาทำงาน — ${curUser.name}`],
-    [`${mons[month]} ${year+543}`],
+    [`${mons[month]} ${year+543} · ชั่วโมงเป็นทศนิยม (10.50 = 10 ชม. 30 นาที) · คิดเงินตามสูตรในหน้าเงินเดือน`],
     [],
-    ['วันที่','วัน','เวลาเข้า','เวลาออก','ชม.รวม','OT','สถานะ','หมายเหตุ']
+    ['วันที่','วัน','เข้า','ออก','ชม.ตามบัตร','ชม.คิดเงิน','ชม.ปกติ','OT (ชม.)','สถานะ','หมายเหตุ']
   ];
-  let rowCount = 0;
-  Object.keys(byDate).sort().forEach(date=>{
-    const rs=byDate[date];
-    const d=new Date(date+'T00:00:00');
-    const [y,m,dd]=date.split('-');
-    const dateStr=`${parseInt(dd)}/${parseInt(m)}/${parseInt(y)+543}`;
-    rs.forEach(r=>{
-      const rawH=r.checkOut?calcHours(r.checkIn,r.checkOut):0;
-      const otH=(r.otMin||0)/60;
-      data.push([
-        dateStr, dayNames[d.getDay()],
-        r.checkIn||'', r.checkOut||'',
-        fmtHMx(rawH*60), fmtHMx(otH*60),
-        r.isLate?'สาย':'ตรงเวลา', r.note||''
-      ]);
-      rowCount++;
-    });
+  rows.forEach(r=>{
+    const [y,m,dd]=r.date.split('-'), d=new Date(r.date+'T12:00:00');
+    data.push([`${parseInt(dd)}/${parseInt(m)}/${parseInt(y)+543}`, dayNames[d.getDay()], r.first, r.last, r.raw/60, r.paid/60, r.reg/60, r.ot/60, r.status, r.note]);
   });
-  // Totals row
-  const totalH=mr.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
-  const totalOT=mr.reduce((s,r)=>s+(r.otMin||0),0);
   data.push([]);
-  data.push(['สรุป','','','รวม', fmtHMx(totalH*60), fmtHMx(totalOT),'','']);
+  data.push(['รวม','','','', _exportSum(rows,'raw')/60, _exportSum(rows,'paid')/60, _exportSum(rows,'reg')/60, _exportSum(rows,'ot')/60, `${rows.length} วัน`,'']);
   const sal=getSalInput(month,year);
   if(sal){
     const ph = getPayCfg(year,month).rate;   // v266: base rate of the pay formula (v359: that month's)
-    data.push(['เงินเดือน','','','', parseFloat(sal),'','','']);
-    data.push(['ค่าแรง/ชม.','','','', Number(ph.toFixed(2)),'','','']);
+    data.push(['เงินเดือน (₪)','','','', parseFloat(sal),'','','','','']);
+    data.push(['ค่าแรง/ชม. (₪)','','','', Number(ph.toFixed(2)),'','','','','']);
   }
 
   // Create workbook with styling
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(data);
+  // exact hours, shown with 2 decimals (numbers, so SUM works and matches the salary page)
+  for(let R=4; R<data.length; R++) for(let C=4; C<=7; C++){ const c=ws[XLSX.utils.encode_cell({r:R,c:C})]; if(c && c.t==='n') c.z='0.00'; }
 
   // Column widths
   ws['!cols'] = [
-    {wch:15},{wch:10},{wch:10},{wch:10},
-    {wch:10},{wch:10},{wch:12},{wch:25}
+    {wch:12},{wch:9},{wch:7},{wch:7},
+    {wch:11},{wch:11},{wch:9},{wch:9},{wch:10},{wch:25}
   ];
   // Merge title rows
   ws['!merges'] = [
-    {s:{r:0,c:0},e:{r:0,c:7}},
-    {s:{r:1,c:0},e:{r:1,c:7}}
+    {s:{r:0,c:0},e:{r:0,c:9}},
+    {s:{r:1,c:0},e:{r:1,c:9}}
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, mons[month]+year);
@@ -8020,31 +8018,25 @@ function exportCSV(){
   const year=parseInt(document.getElementById('stat-year').value);
   const mons=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const dayNames=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
-  const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===curUser.id&&y===year&&m===month+1});
-  if(!mr.length){showToast('ไม่มีข้อมูล','warning');return}
-  const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
-  let csv='\uFEFF';
-  csv+=`รายงานเวลาทำงาน - ${curUser.name} - ${mons[month]} ${year+543}\n\n`;
-  csv+='วันที่,วัน,เวลาเข้า,เวลาออก,ชม.รวม,โอที,สถานะ,หมายเหตุ\n';
-  Object.keys(byDate).sort().forEach(date=>{
-    const rs=byDate[date];const d=new Date(date+'T00:00:00');
-    const [y,m,dd]=date.split('-');
-    const dateStr=`${parseInt(dd)}/${parseInt(m)}/${parseInt(y)+543}`;
-    rs.forEach(r=>{
-      const rawH=r.checkOut?calcHours(r.checkIn,r.checkOut):0;
-      const otH=(r.otMin||0)/60;
-      csv+=`${dateStr},${dayNames[d.getDay()]},${r.checkIn},${r.checkOut||''},${fmtHMx(rawH*60)},${fmtHMx(otH*60)},${r.isLate?'สาย':'ตรงเวลา'},"${String(r.note||'').replace(/"/g,'""').replace(/[\r\n]+/g,' ')}"\n`;
-    });
+  const rows=_exportDays(month,year);
+  if(!rows.length){showToast('ไม่มีข้อมูล','warning');return}
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""').replace(/[\r\n]+/g,' ')+'"';
+  let csv='﻿';
+  csv+=`รายงานเวลาทำงาน - ${curUser.name} - ${mons[month]} ${year+543}\n`;
+  csv+=`ชั่วโมงเป็นทศนิยม (10.50 = 10 ชม. 30 นาที) · คิดเงินตามสูตรในหน้าเงินเดือน\n\n`;
+  csv+='วันที่,วัน,เข้า,ออก,ชม.ตามบัตร,ชม.คิดเงิน,ชม.ปกติ,OT (ชม.),สถานะ,หมายเหตุ\n';
+  const f4=m=>(m/60).toFixed(4);   // 4 places: a column SUM still matches the salary page
+  rows.forEach(r=>{
+    const [y,m,dd]=r.date.split('-'), d=new Date(r.date+'T12:00:00');
+    csv+=`${parseInt(dd)}/${parseInt(m)}/${parseInt(y)+543},${dayNames[d.getDay()]},${r.first},${r.last},${f4(r.raw)},${f4(r.paid)},${f4(r.reg)},${f4(r.ot)},${r.status},${q(r.note)}\n`;
   });
-  const totalH=mr.filter(r=>r.checkOut).reduce((s,r)=>s+calcHours(r.checkIn,r.checkOut),0);
-  const totalOT=mr.reduce((s,r)=>s+(r.otMin||0),0);
-  csv+=`\nสรุป,,,,${fmtHMx(totalH*60)},${fmtHMx(totalOT)},,\n`;
+  csv+=`\nรวม,,,,${f4(_exportSum(rows,'raw'))},${f4(_exportSum(rows,'paid'))},${f4(_exportSum(rows,'reg'))},${f4(_exportSum(rows,'ot'))},${rows.length} วัน,\n`;
   const sal=getSalInput(month,year);
   if(sal){const ph=getPayCfg(year,month).rate;csv+=`เงินเดือน (₪),,,,${parseFloat(sal)},,\nค่าแรง/ชม. (₪),,,,${ph.toFixed(2)},,\n`}   // v265: no thousands comma — it split the CSV cell
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=url;a.download=`RUDY_${curUser.name}_${mons[month]}${year+543}.csv`;a.click();
-  setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug 211234)
+  setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug
 }
 
 function exportPDF(empId){
