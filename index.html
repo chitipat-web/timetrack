@@ -11512,7 +11512,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v447';
+const APP_VERSION = 'v448';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -25633,7 +25633,7 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
 })();
 </script>
 <script>
-// v447: the live weather sky, made realistic (the owner chose all four upgrades after v446: 3D clouds, drops on the
+// v447 (v448: water-lens drops, crisper clouds, a readable header): the live weather sky, made realistic (the owner chose all four upgrades after v446: 3D clouds, drops on the
 // glass, sun rays + natural sky colour, sharper). Same place and rules as v446 — the iPhone look, dark mode, home; the
 // v381 gradient underneath stays the fallback; Settings › ธีม › ท้องฟ้าเคลื่อนไหว turns it off.
 //   P1  (half resolution, every other frame): the sky's colour from single scattering in the atmosphere (Rayleigh +
@@ -25684,7 +25684,7 @@ float dens(vec3 p){
  vec3 q=p*.85+vec3(uT*.020,0.,uT*.007);float h=(p.y-1.5)/1.7;
  float s=n3(q)*.50+n3(q*2.03)*.25+n3(q*4.07)*.15+n3(q*8.13)*.10;
  float hg=smoothstep(0.,.12,h)*smoothstep(1.,.30+.4*uCover,h);
- float th=mix(.78,.30,uCover);float d=(s-th)*hg*2.2;if(d<=0.)return 0.;
+ float th=mix(.78,.30,uCover);float d=(s-th)*hg*3.0;if(d<=0.)return 0.;
  d-=(n3(q*14.)-.5)*.10*(1.-min(d*3.,1.));return max(d,0.)*(5.+3.*uStorm);}
 void main(){
  vec3 rd=viewDir(v),sky=atmo(rd,uSun);
@@ -25717,7 +25717,7 @@ void main(){vec2 d=(uSunUV-v)/28.,q=v;float acc=0.,w=1.,ws=0.;
 
   // ---- P2: details at full resolution ----------------------------------------------------------------------------
   var FS2 = COMMON + `
-uniform sampler2D uA,uB;uniform vec2 uRes,uSunUV,uMoonUV;uniform vec3 uSunTint;
+uniform sampler2D uA,uB;uniform vec2 uRes,uLow,uSunUV,uMoonUV;uniform vec3 uSunTint;
 uniform float uT,uSunVis,uNight,uRain,uFog,uPhase,uMoonVis,uFlash;
 float nz(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(h12(i),h12(i+vec2(1,0)),u.x),mix(h12(i+vec2(0,1)),h12(i+vec2(1,1)),u.x),u.y);}
 float rainL(vec2 u,vec2 asp,float s,float sp,float th){vec2 q=vec2(u.x*asp.x*s,u.y*s*.42+uT*sp);q.x+=q.y*.10;
@@ -25728,6 +25728,11 @@ float star(vec2 u,vec2 asp){vec2 q=u*asp*70.,i=floor(q),f=fract(q);float h=h12(i
  return smoothstep(.13,.0,length(f-c))*tw*(.35+.65*fract(h*53.1));}
 void main(){
  vec2 asp=vec2(uRes.x/uRes.y,1.);vec4 A=texture2D(uA,v);vec3 col=A.rgb;float cl=A.a;
+ vec2 px=1./uLow;   // sharpen the upscaled clouds (unsharp mask) and add fine texture where a cloud thins out
+ vec3 bl=(texture2D(uA,v+vec2(px.x,0.)).rgb+texture2D(uA,v-vec2(px.x,0.)).rgb+texture2D(uA,v+vec2(0.,px.y)).rgb+texture2D(uA,v-vec2(0.,px.y)).rgb)*.25;
+ col+=(A.rgb-bl)*.6;
+ float edge=cl*(1.-cl)*4.;
+ if(edge>.02){vec2 q=v*asp*44.+vec2(uT*.03,0.);float dn=nz(q)*.6+nz(q*2.3)*.4-.5;col*=1.+dn*.28*edge;}
  col+=texture2D(uB,v).rgb*uSunTint;
  float r=length((v-uSunUV)*asp);
  col+=uSunTint*(smoothstep(.020,.015,r)*1.5+exp(-r*16.)*.28)*uSunVis*(1.-cl);
@@ -25743,30 +25748,43 @@ void main(){
  float hy=clamp((v.y-.30)/.70,0.,1.);
  col=mix(col,mix(vec3(.05,.06,.08),vec3(.55,.58,.63),1.-uNight),uFog*(.75-.35*hy));
  col+=uFlash*.10*vec3(.8,.85,1.);
- col*=1.-.30*smoothstep(.62,1.,v.y)*(1.-uNight);
+ float lum=dot(col,vec3(.299,.587,.114));
+ col*=1.-(.10+.16*smoothstep(.55,.90,lum))*smoothstep(.66,.80,v.y)*(1.-uNight);
  col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));
  gl_FragColor=vec4(col,1.);}`;
 
   // ---- P3: drops on the glass (rain only) ------------------------------------------------------------------------
   var FS3 = COMMON + `
 uniform sampler2D uC,uA;uniform vec2 uRes;uniform float uT,uRain;
-vec3 still(vec2 uv,float t,float dens){vec2 id=floor(uv),f=fract(uv)-.5;float h=h12(id),h2=h12(id+7.1),h3=h12(id+3.7);
- vec2 c=(vec2(h,h2)-.5)*.55;float life=fract(t*.04*(.5+h3)+h);
- float r=mix(.10,.30,h3)*smoothstep(0.,.06,life)*smoothstep(1.,.75,life)*step(1.-dens,h2);
- vec2 dv=f-c;float d=length(dv);float m=r>.002?smoothstep(r,r*.82,d):0.;return vec3(dv/max(r,.002)*m,m);}
-vec3 slide(vec2 uv,float t){vec2 g=uv*vec2(5.,1.2);float col=floor(g.x),h=h12(vec2(col,7.)),h2=h12(vec2(col,3.));
- float sp=.08+.10*h,y=fract(-t*sp+h2)*1.4-.2,x=fract(g.x)-.5+sin(g.y*7.+h*6.)*.08;
- float cy=fract(g.y)-y;vec2 dv=vec2(x*.9,cy*1.25);float r=.16+.06*h;float d=length(dv);float m=smoothstep(r,r*.8,d);
- float trail=smoothstep(.05,0.,abs(x))*step(0.,cy)*smoothstep(.8,.0,cy);   // the wet path above the drop
- vec2 tid=floor(uv*vec2(40.,40.));float th=h12(tid);vec2 tf=fract(uv*vec2(40.,40.))-.5;float tm=smoothstep(.22,.16,length(tf-(vec2(th,fract(th*7.))-.5)*.4))*step(.45,th)*trail;
- return vec3(dv/max(r,1e-3)*m+tf*tm*2.,max(m,tm));}
+// one layer of drops: xy = the lens' slope (outwards, ~1 at the edge), z = inside the drop, w = its dark rim
+vec4 drops(vec2 uv,float t,float dens,float sz){
+ vec2 id=floor(uv),f=fract(uv)-.5;float h=h12(id),h2=h12(id+7.1),h3=h12(id+3.7);
+ vec2 c=(vec2(h,h2)-.5)*.5;float life=fract(t*.035*(.5+h3)+h);
+ float r=sz*mix(.45,1.,h3)*smoothstep(0.,.05,life)*smoothstep(1.,.8,life)*step(1.-dens,h2);
+ if(r<.004)return vec4(0.);
+ vec2 dv=f-c;float ang=atan(dv.y,dv.x);
+ float wob=1.+.09*sin(ang*3.+h*20.)+.05*sin(ang*5.+h3*30.);       // never quite round
+ dv.y*=dv.y>0.?1.14:.94;                                            // flatter on top, heavier below
+ vec2 k=dv/(r*wob);float q=length(k),m=smoothstep(1.,.84,q);
+ return vec4(k*m,m,smoothstep(.55,1.,q)*m);}
+// a drop sliding down: a teardrop with a wet trail and a few tiny drops left behind
+vec4 slide(vec2 uv,float t){vec2 g=uv*vec2(5.,1.2);float col=floor(g.x),h=h12(vec2(col,7.)),h2=h12(vec2(col,3.));
+ float sp=.08+.10*h,y=fract(-t*sp+h2)*1.4-.2,x=fract(g.x)-.5+sin(g.y*7.+h*6.)*.06;
+ float cy=fract(g.y)-y;vec2 dv=vec2(x*(1.+max(cy,0.)*3.5),cy*1.45);float r=.13+.05*h;
+ vec2 k=dv/r;float q=length(k),m=smoothstep(1.,.84,q);
+ float trail=smoothstep(.04,0.,abs(x))*step(0.,cy)*smoothstep(.7,.0,cy)*.35;
+ vec2 tid=floor(uv*40.);float th=h12(tid);vec2 tf=fract(uv*40.)-.5;vec2 tk=(tf-(vec2(th,fract(th*7.))-.5)*.4)/.18;
+ float tm=smoothstep(1.,.8,length(tk))*step(.5,th)*step(.01,trail);
+ return vec4(k*m+tk*tm,max(m,tm),smoothstep(.55,1.,q)*m);}
 void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
- vec3 a=still(uv*22.,uT,.55*uRain),b=still(uv*11.+5.,uT*.7,.35*uRain),s=slide(uv*1.6,uT);
- vec2 n=a.xy*.6+b.xy+s.xy*1.3;float m=clamp(a.z+b.z+s.z,0.,1.);
- vec3 sharp=texture2D(uC,clamp(v-n*.035,0.,1.)).rgb;
- vec3 glass=mix(texture2D(uA,v).rgb,texture2D(uC,v).rgb,.45)*.92;
- vec3 col=mix(glass,sharp*1.06,m);
- col+=m*smoothstep(.2,.9,dot(normalize(vec3(n,.6)),normalize(vec3(-.4,.6,.7))))*.12;
+ vec4 a=drops(uv*20.,uT,.60*uRain,.32),b=drops(uv*9.+5.,uT*.7,.32*uRain,.34),s=slide(uv*1.6,uT);
+ vec2 n=a.xy+b.xy+s.xy;float m=clamp(a.z+b.z+s.z,0.,1.),rim=clamp(a.w+b.w+s.w,0.,1.);
+ // a drop is a small lens: the scene behind it shows smaller and upside down, sharp
+ vec3 lens=texture2D(uC,clamp(v-n*vec2(.07/asp.x*asp.y,.07),0.,1.)).rgb;
+ lens*=1.-rim*.55;                                                  // darker towards the edge
+ lens+=smoothstep(.30,.0,length(n-vec2(-.38,.45)))*m*.55;          // a small bright reflection, top left
+ vec3 glass=mix(texture2D(uA,v).rgb,texture2D(uC,v).rgb,.35)*.90;  // the wet glass between drops: a little misty
+ vec3 col=mix(glass,lens,m);
  col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));
  gl_FragColor=vec4(col,1.);}`;
 
@@ -25853,7 +25871,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
     if(!gl) return false;
     P.a = prog(FS1, ['uRes', 'uT', 'uCover', 'uStorm', 'uFlash', 'uFovH', 'uNight', 'uSun', 'uLDir', 'uLCol', 'uAmbTop', 'uAmbBot', 'uFlashAt', 'uNoise']);
     P.b = prog(FS1B, ['uA', 'uSunUV', 'uAsp', 'uAmt']);
-    P.c = prog(FS2, ['uA', 'uB', 'uRes', 'uSunUV', 'uMoonUV', 'uSunTint', 'uT', 'uSunVis', 'uNight', 'uRain', 'uFog', 'uPhase', 'uMoonVis', 'uFlash']);
+    P.c = prog(FS2, ['uA', 'uB', 'uRes', 'uLow', 'uSunUV', 'uMoonUV', 'uSunTint', 'uT', 'uSunVis', 'uNight', 'uRain', 'uFog', 'uPhase', 'uMoonVis', 'uFlash']);
     P.d = prog(FS3, ['uC', 'uA', 'uRes', 'uT', 'uRain']);
     var quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -25867,7 +25885,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
   function sizes(){
     var cssW = cv.clientWidth || document.documentElement.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 2) * quality;
     var w = Math.max(1, Math.round(cssW * dpr)), h = Math.round(H_CSS * dpr);
-    var lw = Math.max(1, Math.round(cssW * .5 * quality)), lh = Math.max(1, Math.round(H_CSS * .5 * quality));
+    var lw = Math.max(1, Math.round(cssW * .65 * quality)), lh = Math.max(1, Math.round(H_CSS * .65 * quality));
     if(cv.width !== w || cv.height !== h){ cv.width = w; cv.height = h; T.c = null; }
     if(!T.a || T.lw !== lw || T.lh !== lh){ T.a = tex(lw, lh); F.a = fbo(T.a); T.b = tex(lw, lh); F.b = fbo(T.b); T.lw = lw; T.lh = lh; }
     if(!T.c){ T.c = tex(w, h); F.c = fbo(T.c); }
@@ -25899,7 +25917,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
     frame++;
     var rain = S.rain > 0;
     use(P.c, rain ? F.c : null, cv.width, cv.height); var c = P.c.u;
-    bindTex(0, T.a, c.uA); bindTex(1, T.b, c.uB);
+    bindTex(0, T.a, c.uA); bindTex(1, T.b, c.uB); gl.uniform2f(c.uLow, T.lw, T.lh);
     gl.uniform2f(c.uRes, cv.width, cv.height); gl.uniform2fv(c.uSunUV, S.sun.uv); gl.uniform2fv(c.uMoonUV, S.moon.uv); gl.uniform3fv(c.uSunTint, S.sunTint);
     gl.uniform1f(c.uT, t); gl.uniform1f(c.uSunVis, S.sunVis); gl.uniform1f(c.uNight, S.night); gl.uniform1f(c.uRain, S.rain); gl.uniform1f(c.uFog, S.fog);
     gl.uniform1f(c.uPhase, S.phase); gl.uniform1f(c.uMoonVis, S.moonVis); gl.uniform1f(c.uFlash, flash); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -25956,7 +25974,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
         'html.ios.ios-live body.corp.dark, html.ios.ios-live body.corp.dark #app-shell:has(#page-home.active){background:transparent !important;background-image:none !important}' +
         // white header text stays readable on a bright sky
         'html.ios.ios-live #page-home .ha-greet-name{text-shadow:0 1px 3px rgba(0,0,0,.45),0 0 12px rgba(0,0,0,.18)}' +
-        'html.ios.ios-live #page-home .ha-greet-hi{color:rgba(255,255,255,.94) !important;text-shadow:0 1px 2px rgba(0,0,0,.6),0 0 10px rgba(0,0,0,.30)}';
+        'html.ios.ios-live #page-home .ha-greet-hi{color:#fff !important;text-shadow:0 1px 2px rgba(0,0,0,.75),0 0 12px rgba(0,0,0,.5)}';
       document.head.appendChild(css);
       cv.addEventListener('webglcontextlost', function(ev){ ev.preventDefault(); lost = true; sync(); }, false);
       cv.addEventListener('webglcontextrestored', function(){ try { lost = !setup(); } catch(e){ lost = true; } live = false; sync(); }, false);
