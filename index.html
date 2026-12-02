@@ -11511,7 +11511,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v444';
+const APP_VERSION = 'v445';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -15151,18 +15151,21 @@ if('serviceWorker' in navigator) {
   // Update greeting strip (date + time + name)
   function updateGreeting(){
     try {
-      // v261: label says IDT, so use Israel time (same source as check-in via
+      // v261: the label names Israel time, so use it (same source as check-in via
       // _ilParts, v240) instead of the device clock.
-      let now = new Date(), hh = pad2(now.getHours()), mm = pad2(now.getMinutes());
+      let now = new Date(), hh = pad2(now.getHours()), mm = pad2(now.getMinutes()), tz = 'IDT';
       try {
         if(typeof _ilParts === 'function'){
           const il = _ilParts();
           now = new Date(il.date + 'T12:00:00');   // noon: weekday/date safe in any device zone
           hh = il.time.slice(0,2); mm = il.time.slice(3,5);
+          // v445: Israel's offset right now — UTC+3 in summer (IDT), UTC+2 in winter (IST); it was "IDT" all year
+          const off = Math.round((Date.UTC(+il.date.slice(0,4), +il.date.slice(5,7) - 1, +il.date.slice(8,10), +hh, +mm) - Date.now()) / 36e5);
+          tz = off >= 3 ? 'IDT' : 'IST';
         }
       } catch(_){}
       const day = thDay(now);
-      const txt = `วันที่${day} ที่ ${now.getDate()} ${thMonth(now.getMonth())} · ${hh}:${mm} IDT`;
+      const txt = `วันที่${day} ที่ ${now.getDate()} ${thMonth(now.getMonth())} · ${hh}:${mm} ${tz}`;
       const el = document.getElementById('ha-greet-hi');
       if(el) el.textContent = txt;
       // name
