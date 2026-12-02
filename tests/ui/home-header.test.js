@@ -45,10 +45,11 @@ let b;
   }
   ok(st.live && st.running && !st.still && (await liveClass()), `home, iPhone look, dark: the live sky runs ${JSON.stringify(st)}`);
   const lay = await p.evaluate(() => { const c = document.getElementById('ios-live-sky'), r = c.getBoundingClientRect();
-    return { d: getComputedStyle(c).display, top: r.top + scrollY, h: r.height, w: r.width, vw: document.documentElement.clientWidth, body: getComputedStyle(document.body).backgroundColor,
+    return { d: getComputedStyle(c).display, top: r.top + document.body.scrollTop, h: r.height, w: r.width, vw: document.body.clientWidth, app: document.getElementById('app-shell').getBoundingClientRect().width, body: getComputedStyle(document.body).backgroundColor,
       shell: getComputedStyle(document.getElementById('app-shell')).backgroundColor, wide: document.documentElement.scrollWidth > innerWidth + 1 }; });
-  // full width = the page's own width (a desktop WebKit's classic scrollbar takes 8 px of the window; an iPhone's doesn't)
-  ok(lay.d === 'block' && lay.top === 0 && lay.h === 620 && lay.w === lay.vw && isClear(lay.body) && isClear(lay.shell) && !lay.wide,
+  // full width = the app's width: the body is the page's scroll box, and a desktop WebKit draws an 8 px scrollbar
+  // inside it (an iPhone's floats over the page), so the app and the sky are both 8 px narrower there
+  ok(lay.d === 'block' && lay.top === 0 && lay.h === 620 && lay.w === lay.vw && lay.w === lay.app && isClear(lay.body) && isClear(lay.shell) && !lay.wide,
     `behind the top of home: 620 px at the top, full width, the page lets it through, no sideways scroll ${JSON.stringify(lay)}`);
   const top = await p.evaluate(() => rudyLiveSky.sample(.5, .97)), foot = await p.evaluate(() => rudyLiveSky.sample(.5, .02));
   ok(top && top[2] > 120 && top[2] > top[0] + 40, `a clear morning: blue at the top ${JSON.stringify(top)}`);
