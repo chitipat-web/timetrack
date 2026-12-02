@@ -11512,7 +11512,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v448';
+const APP_VERSION = 'v449';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -25848,7 +25848,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
 
 
   // ---- WebGL plumbing --------------------------------------------------------------------------------------------
-  var cv = null, gl = null, P = {}, T = {}, F = {}, noiseTex = null, lost = false, live = false, running = false, raf = 0, frame = 0;
+  var cv = null, gl = null, glTried = false, P = {}, T = {}, F = {}, noiseTex = null, lost = false, live = false, running = false, raf = 0, frame = 0;
   var t0 = performance.now(), lastDraw = 0, S = null, sAt = 0, flash = 0, flashAt = [.5, .8], nextBolt = 0, boltSeq = [], scrollAt = -1e9;
   var quality = 1, slow = 0;
   function prog(fs, names){
@@ -25925,7 +25925,16 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
       gl.uniform2f(d.uRes, cv.width, cv.height); gl.uniform1f(d.uT, t); gl.uniform1f(d.uRain, S.rain); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   }
   function homeOn(){ var h = document.getElementById('page-home'); return !!(h && h.classList.contains('active')); }
-  function wanted(){ var c = document.body.classList; return enabled() && c.contains('dark') && c.contains('corp') && homeOn() && !document.hidden; }
+  function looksLive(){ var c = document.body.classList; return enabled() && c.contains('dark') && c.contains('corp'); }
+  function wanted(){ return looksLive() && homeOn() && !document.hidden; }
+  // v449: WebGL is made (and the shaders compiled) the first time the look can show the sky, not at every launch —
+  // switched off or in light mode from the start, none of it runs. One try: no WebGL → the still gradient stays.
+  function ensureGL(){
+    if(glTried) return !!gl;
+    glTried = true;
+    try { if(!setup()) gl = null; } catch(e){ gl = null; try { console.warn('[v449 live sky] no WebGL:', e && e.message); } catch(_){} }
+    return !!gl;
+  }
   function loop(now){
     raf = 0; if(!running) return;
     raf = requestAnimationFrame(loop);
@@ -25938,6 +25947,7 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
   function stop(){ running = false; if(raf){ cancelAnimationFrame(raf); raf = 0; } }
   function sync(){
     try {
+      if(looksLive()) ensureGL();
       var on = wanted() && !!gl && !lost, was = live;
       live = on;
       document.documentElement.classList.toggle('ios-live', on);
@@ -25978,7 +25988,6 @@ void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
       document.head.appendChild(css);
       cv.addEventListener('webglcontextlost', function(ev){ ev.preventDefault(); lost = true; sync(); }, false);
       cv.addEventListener('webglcontextrestored', function(){ try { lost = !setup(); } catch(e){ lost = true; } live = false; sync(); }, false);
-      if(!setup()) return;                                  // no WebGL: the still gradient stays
       new MutationObserver(sync).observe(home, { attributes:true, attributeFilter:['class'] });
       new MutationObserver(sync).observe(document.body, { attributes:true, attributeFilter:['class'] });
       document.addEventListener('visibilitychange', function(){ live = live && !document.hidden; sync(); if(!document.hidden) refreshWx(); });

@@ -3,7 +3,8 @@
 //    whatever zone the phone itself is set to (v445).
 //  - The live weather sky behind it (v446, iPhone look, dark): drawn on home only, from the weather and the sun; stops
 //    on another page, in the background or switched off (the still gradient returns); survives a lost WebGL context;
-//    one still frame in battery-saver mode. Where the browser has no WebGL, the still gradient simply stays.
+//    one still frame in battery-saver mode. Where the browser has no WebGL, the still gradient simply stays. Switched
+//    off or in light mode from the start, no WebGL is made at all (v449).
 'use strict';
 const { ok, section, finish, crash, launch, openApp, WORKER } = require('../lib/harness');
 
@@ -120,8 +121,19 @@ let b;
   ok(st.live && st.still && !st.running, `battery saver: one still frame, nothing animates ${JSON.stringify(st)}`);
   ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
   await ctx.close();
+  // switched off, the sky makes no WebGL at all — the switch is a real way out if the sky ever troubles a phone (v449)
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { rudy_live_sky: '0' }) }));
+  st = await S();
+  ok(st && !st.live && !st.gl && !(await liveClass()), `switched off from the start: no WebGL made ${JSON.stringify(st)}`);
+  await p.evaluate(() => rudyToggleLiveSky());
+  await p.waitForTimeout(300);
+  st = await S();
+  ok(st.gl && st.live && st.running && (await liveClass()), `switched on later: WebGL made then, the sky runs ${JSON.stringify(st)}`);
+  ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+  await ctx.close();
   ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { tt_dark: 'light' }) }));
-  ok(!(await p.evaluate(() => document.documentElement.classList.contains('ios-live'))), 'light mode: the still sky as before');
+  st = await S();
+  ok(st && !st.gl && !(await liveClass()), `light mode: the still sky as before, no WebGL made ${JSON.stringify(st)}`);
   await ctx.close();
   ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { tt_ui: 'glass', rudy_ios: '0' }) }));
   const g = await p.evaluate(() => ({ cv: !!document.getElementById('ios-live-sky'), btn: getComputedStyle(document.getElementById('livesky-btn')).display }));
