@@ -45,8 +45,9 @@ let b;
   }
   ok(st.live && st.running && !st.still && (await liveClass()), `home, iPhone look, dark: the live sky runs ${JSON.stringify(st)}`);
   const lay = await p.evaluate(() => { const c = document.getElementById('ios-live-sky'), r = c.getBoundingClientRect();
-    return { d: getComputedStyle(c).display, top: r.top + scrollY, h: r.height, w: r.width, vw: innerWidth, body: getComputedStyle(document.body).backgroundColor,
+    return { d: getComputedStyle(c).display, top: r.top + scrollY, h: r.height, w: r.width, vw: document.documentElement.clientWidth, body: getComputedStyle(document.body).backgroundColor,
       shell: getComputedStyle(document.getElementById('app-shell')).backgroundColor, wide: document.documentElement.scrollWidth > innerWidth + 1 }; });
+  // full width = the page's own width (a desktop WebKit's classic scrollbar takes 8 px of the window; an iPhone's doesn't)
   ok(lay.d === 'block' && lay.top === 0 && lay.h === 620 && lay.w === lay.vw && isClear(lay.body) && isClear(lay.shell) && !lay.wide,
     `behind the top of home: 620 px at the top, full width, the page lets it through, no sideways scroll ${JSON.stringify(lay)}`);
   const top = await p.evaluate(() => rudyLiveSky.sample(.5, .97)), foot = await p.evaluate(() => rudyLiveSky.sample(.5, .02));
