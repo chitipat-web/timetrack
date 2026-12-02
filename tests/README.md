@@ -32,7 +32,10 @@ Rules for new tests:
 - **Made-up data only** — never a real name, email or record (this repository is public, and so are its Actions logs).
   `tests/lib/harness.js` has a made-up team (`ADMIN`, `WORKER`, `WORKER2`).
 - **Firebase is never reached**: open the app with `openApp()` from the harness, which blocks Firebase, the AI and the
-  weather service and calls `db.goOffline()`.
+  weather service and calls `db.goOffline()`. A test that opens a browser context of its own calls
+  `guardNetwork(ctx)` first: the same blocking, and the app's CDN files (Firebase's SDK, chart.js, xlsx, fonts)
+  downloaded once per test file and served from memory, a hung download retried — one slow CDN answer used to stall a
+  page load past the test's limit.
 - The pay code is tested from the `// @ts-region-start …` parts of index.html (`loadRegions()`), the same parts the type
   check covers.
 - Print `✓` / `✗` lines with `ok()` and call `finish()`: a file fails when any check fails.

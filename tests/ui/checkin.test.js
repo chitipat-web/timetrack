@@ -2,23 +2,25 @@
 // A split day with the slide-to-act thumb on a phone set to Bangkok time (times must still be Israel time), a double
 // tap, late at 06:05 but not at 06:00, a tap while the data is still loading, and yesterday left open.
 'use strict';
-const { ok, section, finish, crash, launch, watchErrors, APP_URL, BLOCK, FB_WS } = require('../lib/harness');
+const { ok, section, finish, crash, launch, watchErrors, guardNetwork, APP_URL } = require('../lib/harness');
 
 const U = { id: 'u1', name: 'สมชาย ทดลอง', email: 'worker@example.com', role: 'employee' };
 const D = '2026-11-08', Y = '2026-11-07';   // Sun 8 Nov 2026 (Israel winter time, UTC+2); Sat 7 Nov
 
 async function boot(b, at, seed, tz = 'Asia/Jerusalem') {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: tz });
-  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
-  await ctx.routeWebSocket(FB_WS, ws => ws.close());
+  await guardNetwork(ctx);
   await ctx.addInitScript(() => { localStorage.setItem('tt_ui', 'corp'); localStorage.setItem('tt_sky', '0'); localStorage.setItem('tt_dark', 'light'); });
   const p = await ctx.newPage(), errors = watchErrors(p), toasts = [];
   await p.exposeFunction('__toast', t => toasts.push(t));
   await p.clock.setFixedTime(new Date(at));
   // the readiness guard (Phase E) starts 0.8 s after the page loads; in real use sign-in takes longer, so the guard is
   // always up before the app starts — wait for it the same way
-  const guard = p.waitForEvent('console', { predicate: m => /Readiness Guard active/.test(m.text()), timeout: 20000 });
-  await p.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  // (ceilings, not waits: 3 tries of a hung CDN download — see guardNetwork; a page that never loads then fails here,
+  // at "await guard", instead of ending the run as an unhandled rejection while goto is still waiting)
+  const guard = p.waitForEvent('console', { predicate: m => /Readiness Guard active/.test(m.text()), timeout: 60000 });
+  guard.catch(() => {});
+  await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await guard;
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
   await p.evaluate(([u, seed]) => {

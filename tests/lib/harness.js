@@ -50,6 +50,42 @@ function loadRegions(names, exportsList, opts = {}) {
 const BLOCK = /firebasedatabase\.app|firebaseio\.com|identitytoolkit\.googleapis|securetoken\.googleapis|firebaseinstallations\.googleapis|fcmregistrations\.googleapis|generativelanguage\.googleapis|api\.open-meteo\.com|three@0\.149\.0/;
 const FB_WS = /firebasedatabase\.app|firebaseio\.com/;
 
+// The libraries the app loads from CDNs: Firebase's SDK (www.gstatic.com), chart.js and xlsx (cdn.jsdelivr.net), the
+// fonts (Google). The page's load (DOMContentLoaded) waits for those scripts, so one slow CDN answer stalled a test past
+// its limit (once on GitHub: the page still not loaded after 20 s, where it takes 1–2 s). So each file is downloaded once
+// per test file and then served from memory, and a download that hangs is cut off after 15 s and tried again (3 tries).
+const CDN = /^https:\/\/(www\.gstatic\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
+const cdnFiles = new Map();   // url → Promise of { status, headers, body }
+async function cdnDownload(route) {
+  let err;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await route.fetch({ timeout: 15000 });
+      if (r.status() >= 500) throw new Error('HTTP ' + r.status());
+      const headers = Object.assign({}, r.headers());
+      ['content-encoding', 'content-length', 'transfer-encoding'].forEach(h => delete headers[h]);   // the body comes unpacked
+      return { status: r.status(), headers, body: await r.body() };
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+// Every test page goes through this: Firebase, the AI and the weather service blocked, the CDN files as above.
+async function guardNetwork(ctx) {
+  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
+  await ctx.routeWebSocket(FB_WS, ws => ws.close());
+  await ctx.route(u => { const s = u.toString(); return CDN.test(s) && !BLOCK.test(s); }, async route => {
+    const url = route.request().url();
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (!cdnFiles.has(url)) cdnFiles.set(url, cdnDownload(route));
+    try { await route.fulfill(await cdnFiles.get(url)); }
+    catch (e) {
+      cdnFiles.delete(url);   // the next page tries again
+      console.log(`  (could not download ${url}: ${String(e && e.message || e).split('\n')[0]})`);
+      await route.abort().catch(() => {});
+    }
+  });
+}
+
 // RUDY_BROWSER=webkit runs the UI tests in WebKit — Safari's engine, the closest Playwright gets to the team's iPhones
 // (not iOS itself). Default chromium; PW_CHROMIUM = a Chromium binary to use instead of Playwright's.
 const BROWSER = (process.env.RUDY_BROWSER || 'chromium').toLowerCase();
@@ -89,13 +125,12 @@ async function openApp(browser, o) {
   o = Object.assign({ width: 375, height: 812, time: '2026-11-28T19:19:00+02:00', user: WORKER,
     employees: [ADMIN, WORKER, WORKER2], records: [], storage: {}, settle: 4000 }, o || {});
   const ctx = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.dpr || 1, timezoneId: o.tz || 'Asia/Jerusalem' });
-  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
-  await ctx.routeWebSocket(FB_WS, ws => ws.close());
+  await guardNetwork(ctx);
   await ctx.clock.install({ time: new Date(o.time) });
   if (!o.fixedClock) await ctx.clock.resume();
   const p = await ctx.newPage(); const errors = watchErrors(p);
   await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, Object.assign({}, LOOK, o.storage));
-  await p.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });   // a ceiling: 3 tries of a hung CDN download
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
   await p.evaluate(({ emps, uid, recs }) => {
     try { db.goOffline(); } catch (_) {}
@@ -123,5 +158,5 @@ function monthRecords(empId, ym, toDay, sessions, opt = {}) {
   return out;
 }
 
-module.exports = { ROOT, INDEX, APP_URL, BROWSER, watchErrors, ok, section, finish, crash, near, regionSource, loadRegions, launch, openApp,
-  monthRecords, ADMIN, WORKER, WORKER2, LOOK, BLOCK, FB_WS };
+module.exports = { ROOT, INDEX, APP_URL, BROWSER, watchErrors, guardNetwork, ok, section, finish, crash, near, regionSource, loadRegions, launch,
+  openApp, monthRecords, ADMIN, WORKER, WORKER2, LOOK, BLOCK, FB_WS };

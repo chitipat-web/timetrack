@@ -11,7 +11,7 @@
 // screen), which B also exercises. The takeover itself is required only in Chromium.
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const { ok, section, finish, crash, launch, watchErrors, INDEX, BLOCK, FB_WS, LOOK, BROWSER } = require('../lib/harness');
+const { ok, section, finish, crash, launch, watchErrors, guardNetwork, INDEX, LOOK, BROWSER } = require('../lib/harness');
 
 const SRC = path.dirname(INDEX), SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'rudy-update-'));
 for (const f of ['index.html', 'sw.js', 'version.json', 'manifest.json', 'icon-192.png', 'icon-512.png'])
@@ -57,8 +57,7 @@ let b;
   const URL0 = `http://127.0.0.1:${server.address().port}/`;
   b = await launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Jerusalem' });
-  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
-  await ctx.routeWebSocket(FB_WS, ws => ws.close());
+  await guardNetwork(ctx);
   await ctx.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, LOOK);
   const open = async () => {   // a tab that records the version running at each page load
     const p = await ctx.newPage(), errors = watchErrors(p), loads = [];
