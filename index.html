@@ -11512,7 +11512,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v446';
+const APP_VERSION = 'v447';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -25577,8 +25577,8 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
 // v381: iPhone look, step 2 — the still sky behind the top of home, and iOS tab names / icons.
 // The sky colour comes from the time of day (sunrise / sunset from the weather cache the app already
 // keeps, else 06:00 / 18:30) and the current weather; it is set as two CSS variables (dark / light) and
-// re-checked every 5 minutes — nothing animates. (v446: in dark mode a live sky is drawn over it — see the next script;
-// this gradient stays as its fallback.)
+// re-checked every 5 minutes — nothing animates. (v446/v447: in dark mode a live sky is drawn over it — see the next
+// script; this gradient stays as its fallback.)
 (function(){
   'use strict';
   if(!window.__rudyIOS) return;
@@ -25633,176 +25633,278 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
 })();
 </script>
 <script>
-// v446: live weather sky for the iPhone look, dark mode — drawn like the iPhone Weather app (the owner chose it over
-// photos): sky colour from the real sun (Tsofar sunrise / sunset from the weather the app already keeps), clouds from
-// the measured cloud cover that drift with the wind, rain when it rains, lightning in a storm, stars and the moon (its
-// real phase) at night. It replaces the still gradient behind the top of home (v381), which stays underneath: no
-// WebGL, a lost context or the switch off (Settings › ธีม › ท้องฟ้าเคลื่อนไหว) → the gradient, as before.
-// Light on the phone: at most 30 frames a second at CSS-pixel resolution (a slow phone drops to 75% / 50% by itself),
-// only while home is on screen and the app is visible, held while scrolling or changing page; battery saver or
-// iPhone "Reduce Motion" → one still frame, redrawn every 5 minutes.
+// v447: the live weather sky, made realistic (the owner chose all four upgrades after v446: 3D clouds, drops on the
+// glass, sun rays + natural sky colour, sharper). Same place and rules as v446 — the iPhone look, dark mode, home; the
+// v381 gradient underneath stays the fallback; Settings › ธีม › ท้องฟ้าเคลื่อนไหว turns it off.
+//   P1  (half resolution, every other frame): the sky's colour from single scattering in the atmosphere (Rayleigh +
+//       Mie + ozone) for the sun's real position at Tsofar (latitude, date, time), and clouds ray-marched through a 3D
+//       noise volume, lit by the sun or the moon (Beer-Lambert, a forward-scattering phase) → texture A
+//       (rgb = sky with clouds, a = how much cloud covers that pixel)
+//   P1b (with P1): light shafts from the sun through the gaps between A's clouds → texture B
+//   P2  (full resolution, up to 2 px per CSS px, every frame): A + B upscaled, the sun's disc and glow, the moon in
+//       its real phase, twinkling stars, rain streaks, fog, lightning; the bottom fades into the page's black
+//   P3  (only while it rains): drops on the glass — sharp little lenses refracting P2 and sliding down, the glass
+//       between them a little misty
+// Light on the phone: at most 30 frames a second; a phone that can't keep up drops to 75% then 50% of the resolution
+// (both the cloud pass and the full-resolution pass) by itself; drawn only while home is on screen and the app is
+// visible, held while scrolling or changing page (rain keeps falling); battery saver or iPhone "Reduce Motion" → one
+// still frame, redrawn every 5 minutes. No WebGL, a compile error or a lost context → the still gradient.
 (function(){
   'use strict';
   if(!window.__rudyIOS) return;
-  var OFF_KEY = 'rudy_live_sky';                       // '0' = off (Settings), anything else = on
-  var H_CSS = 620;                                     // the same height as the still sky it replaces
+  var OFF_KEY = 'rudy_live_sky';                      // '0' = off (Settings), anything else = on
   function enabled(){ try { return localStorage.getItem(OFF_KEY) !== '0'; } catch(e){ return true; } }
+  function still(){ return !!window.__rudyLite || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  var H_CSS = 620, FOVH = 2.1;                        // the sky canvas height (CSS px); horizontal field of view (rad)
+  var LAT = 30.55 * Math.PI / 180;                    // Tsofar
 
   var VS = 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
-  var FS = [
-    'precision highp float;',
-    'varying vec2 v;',
-    'uniform vec2 uRes,uSun,uMoon,uFlashAt;',
-    'uniform float uT,uElev,uCover,uStorm,uRain,uFlash,uFog,uPhase;',
-    'float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}',
-    'float nz(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);',
-    ' return mix(mix(h12(i),h12(i+vec2(1,0)),u.x),mix(h12(i+vec2(0,1)),h12(i+vec2(1,1)),u.x),u.y);}',
-    'const mat2 M=mat2(1.6,1.2,-1.2,1.6);',
-    'float fbm5(vec2 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*nz(p);p=M*p;a*=.5;}return s;}',
-    'float fbm3(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*nz(p);p=M*p;a*=.5;}return s;}',
-    // sky colour: night → twilight → golden hour → day, by the sun's elevation; y 0 = horizon, 1 = top
-    'vec3 sky(float y,float e){',
-    ' vec3 nT=vec3(.010,.018,.050),nH=vec3(.035,.062,.140);',
-    ' vec3 tT=vec3(.055,.075,.215),tH=vec3(.700,.380,.360);',
-    ' vec3 gT=vec3(.120,.270,.580),gH=vec3(.980,.600,.360);',
-    ' vec3 dT=vec3(.075,.300,.700),dH=vec3(.500,.720,.940);',
-    ' float kt=smoothstep(-.30,-.03,e),kg=smoothstep(-.05,.10,e),kd=smoothstep(.07,.40,e);',
-    ' vec3 T=mix(mix(mix(nT,tT,kt),gT,kg),dT,kd),B=mix(mix(mix(nH,tH,kt),gH,kg),dH,kd);',
-    ' return mix(B,T,pow(clamp(y,0.,1.),.55));}',
-    'float rainL(vec2 u,vec2 asp,float s,float sp,float th){',
-    ' vec2 q=vec2(u.x*asp.x*s,u.y*s*.42+uT*sp);q.x+=q.y*.10;',
-    ' vec2 i=floor(q),f=fract(q);float h=h12(i);',
-    ' float x=abs(f.x-(.15+.7*fract(h*13.7)));',
-    ' float len=.25+.35*fract(h*29.3);',
-    ' return step(th,h)*smoothstep(.06,.0,x)*smoothstep(.0,.08,f.y)*(1.-smoothstep(len*.6,len,f.y));}',
-    'float star(vec2 u,vec2 asp){',
-    ' vec2 q=u*asp*58.,i=floor(q),f=fract(q);float h=h12(i+7.);',
-    ' if(h<.955)return 0.;',
-    ' vec2 c=.2+.6*vec2(fract(h*37.1),fract(h*91.7));',
-    ' float tw=.6+.4*sin(uT*(.8+2.6*fract(h*7.3))+h*40.);',
-    ' return smoothstep(.16,.0,length(f-c))*tw*(.35+.65*fract(h*53.1));}',
-    'void main(){',
-    ' vec2 asp=vec2(uRes.x/uRes.y,1.);',
-    ' float e=uElev,day=smoothstep(-.14,.10,e),night=1.-smoothstep(-.22,.02,e);',
-    ' float hy=clamp((v.y-.30)/.70,0.,1.);',                       // 0 at the horizon line, 1 at the top
-    ' vec3 col=sky(hy,e);',
-    ' vec3 grey=mix(vec3(.030,.035,.050),vec3(.42,.46,.52),day);',
-    ' col=mix(col,grey,clamp(uCover*.55+uStorm*.45,0.,1.)*.8);',  // overcast / storm: a greyer sky
-    // the sun: warm and low at sunrise / sunset, white at noon
-    ' vec3 sunC=mix(vec3(1.,.50,.22),vec3(1.,.95,.84),smoothstep(.0,.35,e));',
-    ' vec2 ds=(v-uSun)*asp;float r=length(ds);',
-    ' float sunUp=smoothstep(-.10,.03,e);',
-    ' float glow=(exp(-r*2.6)*.42+exp(-r*9.)*.55)*sunUp*(1.-.75*uCover);',
-    ' col+=sunC*glow;',
-    ' col=mix(col,vec3(1.,.98,.92),smoothstep(.040,.030,r)*smoothstep(-.02,.04,e)*(1.-.92*uCover));',
-    // stars and the moon at night
-    ' float st=star(v,asp)*night*(1.-uCover);',
-    ' vec2 dm=(v-uMoon)*asp/.028;float mr=length(dm);',
-    ' float a=uPhase*6.2831853;vec3 L=vec3(sin(a),0.,-cos(a));',
-    ' vec3 N=vec3(dm,sqrt(max(0.,1.-mr*mr)));',
-    ' float lit=smoothstep(-.04,.06,dot(N,L));',
-    ' float disk=smoothstep(1.,.92,mr)*night;',
-    ' float frac=.5-.5*cos(a);',
-    ' vec3 moonC=vec3(.93,.92,.88)*(.86+.14*nz(dm*3.+3.))*(lit*.95+.05);',
-    // clouds: fbm on a sky plane seen in perspective (small near the horizon, large overhead), drifting with the wind
-    ' float z=1./(hy*.95+.22);',
-    ' vec2 q=vec2((v.x-.5)*asp.x*z,z)*1.35+vec2(uT*.016,-uT*.003);',
-    ' vec2 w=vec2(fbm3(q*.8+vec2(0.,uT*.006)),fbm3(q*.8+vec2(5.2,1.3)));',
-    ' float n=fbm5(q+.55*w)+.10*(nz(q*7.3+w*2.)-.5);',
-    ' float th=mix(.80,.26,uCover);',
-    ' float dens=smoothstep(th,th+.07+.30*uCover,n)*(.25+.75*smoothstep(.0,.25,hy+.12));',
-    ' vec2 ld=normalize((uSun-v)*asp+vec2(1e-4));',
-    ' float n2=fbm5(q+.55*w+ld*.10);',
-    ' float sh=clamp(.58+(n-n2)*3.6,0.,1.);',
-    ' vec3 litC=mix(vec3(.97,.97,.98),sunC,.20+.60*(1.-smoothstep(.0,.3,e)));',
-    ' vec3 shC=mix(vec3(.60,.65,.74),vec3(.70,.72,.76),uCover);',
-    ' shC=mix(shC,col*.8+vec3(.10),.25*(1.-smoothstep(.0,.3,e)));',
-    ' litC=mix(vec3(.15,.18,.25),litC,day);shC=mix(vec3(.045,.055,.090),shC,day);',
-    ' litC=mix(litC,mix(vec3(.11,.12,.15),vec3(.52,.55,.60),day),uStorm*.85);',
-    ' shC=mix(shC,mix(vec3(.03,.035,.045),vec3(.17,.18,.21),day),uStorm);',
-    ' vec3 cC=mix(shC,litC,sh)*(1.-.22*smoothstep(.55,1.,dens)*(1.-uStorm));',
-    ' cC+=sunC*dens*(1.-dens)*3.2*exp(-r*3.5)*day*.9;',       // silver lining towards the sun
-    ' cC+=vec3(.55,.58,.70)*dens*(1.-dens)*2.*exp(-length((v-uMoon)*asp)*5.)*night*frac*.35;',
-    ' col+=vec3(.55,.60,.75)*exp(-mr*.9)*.10*night*frac*(1.-uCover*.7);',   // moonlight halo
-    ' col=mix(col,moonC,disk);',
-    ' col+=st*vec3(.85,.9,1.);',
-    ' col=mix(col,cC,dens);',                                  // the clouds pass in front of the moon and the stars
-    // lightning lights the clouds from inside
-    ' col+=uFlash*(.20+.80*dens)*vec3(.72,.78,1.)*exp(-length((v-uFlashAt)*asp)*1.6);',
-    // rain: three layers of streaks at different depths
-    ' float rt=mix(.86,.40,uRain);',
-    ' float rn=rainL(v,asp,70.,5.2,rt)*.50+rainL(v,asp,42.,3.6,rt+.04)*.38+rainL(v,asp,24.,2.4,rt+.08)*.28;',
-    ' col=mix(col,mix(vec3(.30,.33,.40),vec3(.78,.82,.90),day),clamp(rn,0.,1.)*uRain);',
-    ' col=mix(col,mix(vec3(.05,.06,.08),vec3(.55,.58,.63),day),uFog*(.75-.35*hy));',
-    ' col*=1.-.10*smoothstep(.70,1.,v.y)*day;',                // a touch darker under the header text
-    ' col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));',          // into the page's black below
-    ' gl_FragColor=vec4(col,1.);',
-    '}'].join('\n');
+  var COMMON = 'precision highp float;varying vec2 v;const float PI=3.14159265;\n' +
+    'float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n';
+
+  // ---- P1: atmosphere + volumetric clouds ----------------------------------------------------------------------
+  var FS1 = COMMON + `
+uniform vec2 uRes;uniform float uT,uCover,uStorm,uFlash,uFovH,uNight;
+uniform vec3 uSun,uLDir,uLCol,uAmbTop,uAmbBot;uniform vec2 uFlashAt;uniform sampler2D uNoise;
+float n3(vec3 x){vec3 p=floor(x),f=fract(x);f=f*f*(3.-2.*f);vec2 uv=(p.xy+vec2(37.,17.)*p.z)+f.xy;
+ vec2 rg=texture2D(uNoise,(uv+.5)/256.).rg;return mix(rg.x,rg.y,f.z);}
+vec3 viewDir(vec2 q){float el=clamp(2.461*(q.y-.376),.07,1.56),a=(q.x-.5)*uFovH;return normalize(vec3(sin(a)*cos(el),sin(el),cos(a)*cos(el)));}
+const float Re=6360.,Ra=6420.,Hr=8.,Hm=1.2,g=.72;const vec3 bR=vec3(5.8e-3,13.5e-3,33.1e-3),bO=vec3(1.6e-3,4.7e-3,.21e-3);const float bM=16e-3;
+float rs(vec3 o,vec3 d,float r){float b=dot(o,d),c=dot(o,o)-r*r,h=b*b-c;return h<0.?-1.:-b+sqrt(h);}
+vec3 atmo(vec3 d,vec3 s){
+ vec3 o=vec3(0.,Re+.01,0.);float L=rs(o,d,Ra),seg=L/8.;vec3 sR=vec3(0.),sM=vec3(0.);float oR=0.,oM=0.;
+ for(int i=0;i<8;i++){vec3 p=o+d*(seg*(float(i)+.5));float h=length(p)-Re;float hr=exp(-h/Hr)*seg,hm=exp(-h/Hm)*seg;oR+=hr;oM+=hm;
+  float Ls=rs(p,s,Ra),ss=Ls/4.,lR=0.,lM=0.,sh=1.;
+  for(int j=0;j<4;j++){vec3 q=p+s*(ss*(float(j)+.5));float hq=length(q)-Re;sh*=step(0.,hq);lR+=exp(-max(hq,0.)/Hr)*ss;lM+=exp(-max(hq,0.)/Hm)*ss;}
+  vec3 at=exp(-(bR*(oR+lR)+bO*(oR+lR)+bM*1.1*(oM+lM)))*sh;sR+=at*hr;sM+=at*hm;}
+ float mu=dot(d,s),pR=3./(16.*PI)*(1.+mu*mu),pM=3./(8.*PI)*((1.-g*g)*(1.+mu*mu))/((2.+g*g)*pow(1.+g*g-2.*g*mu,1.5));
+ return 20.*(sR*bR*pR+sM*bM*pM);}
+float hgp(float c,float k){return (1.-k*k)/(4.*PI*pow(1.+k*k-2.*k*c,1.5));}
+float dens(vec3 p){
+ vec3 q=p*.85+vec3(uT*.020,0.,uT*.007);float h=(p.y-1.5)/1.7;
+ float s=n3(q)*.50+n3(q*2.03)*.25+n3(q*4.07)*.15+n3(q*8.13)*.10;
+ float hg=smoothstep(0.,.12,h)*smoothstep(1.,.30+.4*uCover,h);
+ float th=mix(.78,.30,uCover);float d=(s-th)*hg*2.2;if(d<=0.)return 0.;
+ d-=(n3(q*14.)-.5)*.10*(1.-min(d*3.,1.));return max(d,0.)*(5.+3.*uStorm);}
+void main(){
+ vec3 rd=viewDir(v),sky=atmo(rd,uSun);
+ sky+=mix(vec3(.004,.006,.014),vec3(.010,.016,.034),1.-clamp(rd.y*2.,0.,1.))*uNight;
+ vec3 C=vec3(0.);float T=1.;
+ if(rd.y>.03&&uCover>.01){
+  float t0=1.5/rd.y,t1=min(3.2/rd.y,t0+14.),dt=(t1-t0)/20.;
+  float t=t0+dt*h12(gl_FragCoord.xy);
+  float mu=dot(rd,uLDir),ph=min(mix(hgp(mu,.40),hgp(mu,-.20),.35)*4.*PI,1.4);
+  for(int i=0;i<20;i++){vec3 p=rd*t;float d=dens(p);
+   if(d>0.){float od=dens(p+uLDir*.18)+dens(p+uLDir*.42)+dens(p+uLDir*.80);
+    float beer=exp(-od*.75),pw=1.-exp(-d*3.),hf=clamp((p.y-1.5)/1.7,0.,1.);
+    vec3 L=uLCol*beer*mix(1.,pw*2.,.5)*ph+mix(uAmbBot,uAmbTop,hf);
+    float a=1.-exp(-d*dt*.9);C+=T*a*L;T*=1.-a;if(T<.02)break;}
+   t+=dt;}
+  float far=smoothstep(.03,.18,rd.y);C*=far;T=mix(1.,T,far);}
+ float fl=uFlash*exp(-length((v-uFlashAt)*vec2(uRes.x/uRes.y,1.))*1.8);
+ vec3 col=sky*T+C+vec3(.75,.80,1.)*fl*(1.-T)*2.5;
+ col*=1.-.55*uStorm*(1.-uNight*.5);
+ col*=.95;col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.,1.),vec3(1./2.2));
+ col=clamp(mix(vec3(dot(col,vec3(.299,.587,.114))),col,1.25),0.,1.);
+ gl_FragColor=vec4(col,1.-T);}`;
+
+  // ---- P1b: light shafts ---------------------------------------------------------------------------------------
+  var FS1B = COMMON + `
+uniform sampler2D uA;uniform vec2 uSunUV,uAsp;uniform float uAmt;
+void main(){vec2 d=(uSunUV-v)/28.,q=v;float acc=0.,w=1.,ws=0.;
+ for(int i=0;i<28;i++){q+=d;float a=texture2D(uA,clamp(q,0.,1.)).a;float near=exp(-length((q-uSunUV)*uAsp)*3.5);acc+=(1.-a)*near*w;ws+=w;w*=.95;}
+ gl_FragColor=vec4(vec3(acc/ws*uAmt),1.);}`;
+
+  // ---- P2: details at full resolution ----------------------------------------------------------------------------
+  var FS2 = COMMON + `
+uniform sampler2D uA,uB;uniform vec2 uRes,uSunUV,uMoonUV;uniform vec3 uSunTint;
+uniform float uT,uSunVis,uNight,uRain,uFog,uPhase,uMoonVis,uFlash;
+float nz(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(h12(i),h12(i+vec2(1,0)),u.x),mix(h12(i+vec2(0,1)),h12(i+vec2(1,1)),u.x),u.y);}
+float rainL(vec2 u,vec2 asp,float s,float sp,float th){vec2 q=vec2(u.x*asp.x*s,u.y*s*.42+uT*sp);q.x+=q.y*.10;
+ vec2 i=floor(q),f=fract(q);float h=h12(i),x=abs(f.x-(.15+.7*fract(h*13.7))),len=.25+.35*fract(h*29.3);
+ return step(th,h)*smoothstep(.05,.0,x)*smoothstep(.0,.08,f.y)*(1.-smoothstep(len*.6,len,f.y));}
+float star(vec2 u,vec2 asp){vec2 q=u*asp*70.,i=floor(q),f=fract(q);float h=h12(i+7.);if(h<.958)return 0.;
+ vec2 c=.2+.6*vec2(fract(h*37.1),fract(h*91.7));float tw=.6+.4*sin(uT*(.8+2.6*fract(h*7.3))+h*40.);
+ return smoothstep(.13,.0,length(f-c))*tw*(.35+.65*fract(h*53.1));}
+void main(){
+ vec2 asp=vec2(uRes.x/uRes.y,1.);vec4 A=texture2D(uA,v);vec3 col=A.rgb;float cl=A.a;
+ col+=texture2D(uB,v).rgb*uSunTint;
+ float r=length((v-uSunUV)*asp);
+ col+=uSunTint*(smoothstep(.020,.015,r)*1.5+exp(-r*16.)*.28)*uSunVis*(1.-cl);
+ vec2 dm=(v-uMoonUV)*asp/.026;float mr=length(dm);float a=uPhase*6.2831853;vec3 L=vec3(sin(a),0.,-cos(a));
+ vec3 N=vec3(dm,sqrt(max(0.,1.-mr*mr)));float lit=smoothstep(-.04,.06,dot(N,L));
+ vec3 moon=vec3(.92,.91,.87)*(.82+.18*nz(dm*3.+3.))*(lit*.95+.04);float disk=smoothstep(1.,.90,mr)*uMoonVis*(1.-cl);
+ col+=vec3(.55,.60,.75)*exp(-mr*.7)*.07*uMoonVis*(.5-.5*cos(a))*(1.-cl*.6);
+ col=mix(col,moon,disk);
+ col+=star(v,asp)*uNight*(1.-cl)*vec3(.85,.9,1.);
+ float rt=mix(.86,.40,uRain);
+ float rn=rainL(v,asp,70.,5.2,rt)*.50+rainL(v,asp,42.,3.6,rt+.04)*.38+rainL(v,asp,24.,2.4,rt+.08)*.28;
+ col=mix(col,mix(vec3(.30,.33,.40),vec3(.78,.82,.90),1.-uNight),clamp(rn,0.,1.)*uRain*.85);
+ float hy=clamp((v.y-.30)/.70,0.,1.);
+ col=mix(col,mix(vec3(.05,.06,.08),vec3(.55,.58,.63),1.-uNight),uFog*(.75-.35*hy));
+ col+=uFlash*.10*vec3(.8,.85,1.);
+ col*=1.-.30*smoothstep(.62,1.,v.y)*(1.-uNight);
+ col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));
+ gl_FragColor=vec4(col,1.);}`;
+
+  // ---- P3: drops on the glass (rain only) ------------------------------------------------------------------------
+  var FS3 = COMMON + `
+uniform sampler2D uC,uA;uniform vec2 uRes;uniform float uT,uRain;
+vec3 still(vec2 uv,float t,float dens){vec2 id=floor(uv),f=fract(uv)-.5;float h=h12(id),h2=h12(id+7.1),h3=h12(id+3.7);
+ vec2 c=(vec2(h,h2)-.5)*.55;float life=fract(t*.04*(.5+h3)+h);
+ float r=mix(.10,.30,h3)*smoothstep(0.,.06,life)*smoothstep(1.,.75,life)*step(1.-dens,h2);
+ vec2 dv=f-c;float d=length(dv);float m=r>.002?smoothstep(r,r*.82,d):0.;return vec3(dv/max(r,.002)*m,m);}
+vec3 slide(vec2 uv,float t){vec2 g=uv*vec2(5.,1.2);float col=floor(g.x),h=h12(vec2(col,7.)),h2=h12(vec2(col,3.));
+ float sp=.08+.10*h,y=fract(-t*sp+h2)*1.4-.2,x=fract(g.x)-.5+sin(g.y*7.+h*6.)*.08;
+ float cy=fract(g.y)-y;vec2 dv=vec2(x*.9,cy*1.25);float r=.16+.06*h;float d=length(dv);float m=smoothstep(r,r*.8,d);
+ float trail=smoothstep(.05,0.,abs(x))*step(0.,cy)*smoothstep(.8,.0,cy);   // the wet path above the drop
+ vec2 tid=floor(uv*vec2(40.,40.));float th=h12(tid);vec2 tf=fract(uv*vec2(40.,40.))-.5;float tm=smoothstep(.22,.16,length(tf-(vec2(th,fract(th*7.))-.5)*.4))*step(.45,th)*trail;
+ return vec3(dv/max(r,1e-3)*m+tf*tm*2.,max(m,tm));}
+void main(){vec2 asp=vec2(uRes.x/uRes.y,1.),uv=v*asp;
+ vec3 a=still(uv*22.,uT,.55*uRain),b=still(uv*11.+5.,uT*.7,.35*uRain),s=slide(uv*1.6,uT);
+ vec2 n=a.xy*.6+b.xy+s.xy*1.3;float m=clamp(a.z+b.z+s.z,0.,1.);
+ vec3 sharp=texture2D(uC,clamp(v-n*.035,0.,1.)).rgb;
+ vec3 glass=mix(texture2D(uA,v).rgb,texture2D(uC,v).rgb,.45)*.92;
+ vec3 col=mix(glass,sharp*1.06,m);
+ col+=m*smoothstep(.2,.9,dot(normalize(vec3(n,.6)),normalize(vec3(-.4,.6,.7))))*.12;
+ col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));
+ gl_FragColor=vec4(col,1.);}`;
+
+  // ---- the sun and the moon from Tsofar's latitude, the date and the time; the atmosphere's light for the clouds --
+  function sunMoon(n, rise, set, phase){
+    var doy = Math.floor((n - new Date(n.getFullYear(), 0, 0)) / 864e5);
+    var decl = 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + doy) / 365);
+    var m = n.getHours() * 60 + n.getMinutes() + n.getSeconds() / 60, noon = (rise != null && set != null) ? (rise + set) / 2 : 740;
+    function pos(H){ var se = Math.sin(LAT) * Math.sin(decl) + Math.cos(LAT) * Math.cos(decl) * Math.cos(H), el = Math.asin(se);
+      var ca = (Math.sin(decl) - se * Math.sin(LAT)) / (Math.cos(el) * Math.cos(LAT)), az = Math.acos(Math.max(-1, Math.min(1, ca)));
+      if(Math.sin(H) > 0) az = 2 * Math.PI - az; var a = az - Math.PI;
+      return { el: el, a: a, dir: [Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el)], uv: [.5 + a / FOVH, .376 + el / 2.461] }; }
+    var H = (m - noon) * .25 * Math.PI / 180;
+    return { sun: pos(H), moon: pos(H - phase * 2 * Math.PI) };
+  }
+  var Re = 6360, Ra = 6420, BR = [5.8e-3, 13.5e-3, 33.1e-3], BO = [1.6e-3, 4.7e-3, .21e-3], BM = 16e-3;
+  function rs(o, d, r){ var b = o[0]*d[0]+o[1]*d[1]+o[2]*d[2], c = o[0]*o[0]+o[1]*o[1]+o[2]*o[2]-r*r, h = b*b-c; return h < 0 ? -1 : -b + Math.sqrt(h); }
+  function sunLight(s, hKm){                          // sunlight reaching a cloud at hKm (transmittance × intensity)
+    var o = [0, Re + hKm, 0], L = rs(o, s, Ra), seg = L / 12, oR = 0, oM = 0;
+    for(var i = 0; i < 12; i++){ var t = seg * (i + .5), p = [o[0]+s[0]*t, o[1]+s[1]*t, o[2]+s[2]*t], h = Math.sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2]) - Re;
+      if(h < 0) return [0, 0, 0]; oR += Math.exp(-h / 8) * seg; oM += Math.exp(-h / 1.2) * seg; }
+    return BR.map(function(b, i){ return 1.0 * Math.exp(-(b * oR + BO[i] * oR + BM * 1.1 * oM)); });
+  }
 
   function readWx(){ try { return JSON.parse(localStorage.getItem('tt_sky_wx') || 'null'); } catch(e){ return null; } }
   function scene(){
-    var wx = readWx(), fresh = !!(wx && wx.ts && Date.now() - wx.ts < 6 * 3600 * 1000);
-    var code = fresh ? wx.code : null, s = { cover: .12, storm: 0, rain: 0, fog: 0, bolt: false };
+    var wx = readWx(), fresh = !!(wx && wx.ts && Date.now() - wx.ts < 6 * 3600 * 1000), code = fresh ? wx.code : null;
+    var s = { cover: .12, storm: 0, rain: 0, fog: 0, bolt: false };
     if(code != null){
-      if(code === 0) s.cover = .05; else if(code === 1) s.cover = .28; else if(code === 2) s.cover = .55;
-      else if(code === 3){ s.cover = .93; s.storm = .25; }
-      else if(code === 45 || code === 48){ s.cover = .55; s.fog = .7; }
-      else if(code >= 51 && code <= 57){ s.cover = .92; s.storm = .35; s.rain = .35; }
-      else if(code >= 61 && code <= 67){ s.cover = 1; s.storm = .5; s.rain = code <= 61 ? .5 : code <= 63 ? .75 : 1; }
-      else if((code >= 71 && code <= 77) || code === 85 || code === 86){ s.cover = .95; s.storm = .3; s.rain = .3; }
-      else if(code >= 80 && code <= 82){ s.cover = .9; s.storm = .45; s.rain = code === 80 ? .5 : code === 81 ? .75 : 1; }
-      else if(code >= 95){ s.cover = 1; s.storm = .85; s.rain = .9; s.bolt = true; }
-      if(code <= 3 && wx.cloud != null) s.cover = Math.max(.03, Math.min(1, wx.cloud / 100 * .95));   // measured cover refines clear..overcast
+      if(code === 0) s.cover = .04; else if(code === 1) s.cover = .25; else if(code === 2) s.cover = .5;
+      else if(code === 3){ s.cover = .9; s.storm = .2; }
+      else if(code === 45 || code === 48){ s.cover = .5; s.fog = .7; }
+      else if(code >= 51 && code <= 57){ s.cover = .9; s.storm = .3; s.rain = .35; }
+      else if(code >= 61 && code <= 67){ s.cover = .97; s.storm = .45; s.rain = code <= 61 ? .5 : code <= 63 ? .75 : 1; }
+      else if((code >= 71 && code <= 77) || code === 85 || code === 86){ s.cover = .92; s.storm = .3; s.rain = .3; }
+      else if(code >= 80 && code <= 82){ s.cover = .88; s.storm = .4; s.rain = code === 80 ? .5 : code === 81 ? .75 : 1; }
+      else if(code >= 95){ s.cover = 1; s.storm = .8; s.rain = .9; s.bolt = true; }
+      if(code <= 3 && wx.cloud != null) s.cover = Math.max(.02, Math.min(.95, wx.cloud / 100 * .92));
     }
-    var rise = (wx && wx.sunrise != null) ? wx.sunrise : 360, set = (wx && wx.sunset != null) ? wx.sunset : 1110;
-    var n = (typeof _ilWall === 'function') ? _ilWall() : new Date(), m = n.getHours() * 60 + n.getMinutes() + n.getSeconds() / 60;
-    var f = (m - rise) / (set - rise), e, sx, sy;
-    if(f >= 0 && f <= 1) e = Math.sin(Math.PI * f) * .72;
-    else { var away = f < 0 ? rise - m : m - set; if(away < 0) away += 1440; e = -Math.min(1, away / 85) * .45; }
-    sx = .14 + .74 * Math.max(0, Math.min(1, f)); sy = .30 + Math.max(-.35, e) * 1.05;
-    // the moon: across the night sky, its real phase (days since a known new moon / the synodic month)
-    var nf = f > 1 ? (m - set) / (1440 - set + rise) : f < 0 ? (m + 1440 - set) / (1440 - set + rise) : 0;
-    var ph = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) / 29.530588853) % 1;
-    s.elev = e; s.sun = [sx, sy]; s.moon = [.18 + .66 * Math.max(0, Math.min(1, nf)), .905 + .04 * Math.sin(Math.PI * Math.max(0, Math.min(1, nf)))]; s.phase = ph;
+    var n = (typeof _ilWall === 'function') ? _ilWall() : new Date();
+    s.phase = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) / 29.530588853) % 1;
+    var sm = sunMoon(n, wx && wx.sunrise, wx && wx.sunset, s.phase);
+    s.sun = sm.sun; s.moon = sm.moon; s.elev = s.sun.el;
+    var e = s.sun.el * 180 / Math.PI;
+    s.night = 1 - Math.max(0, Math.min(1, (e + 10) / 12));                 // full night below −10°, none above +2°
+    var day = 1 - s.night, moonUp = Math.max(0, Math.min(1, s.moon.el * 180 / Math.PI / 6));
+    s.moonVis = moonUp * s.night * (1 - s.cover * .7);
+    var illum = .5 - .5 * Math.cos(s.phase * 2 * Math.PI);
+    var sl = sunLight(s.sun.dir, 2.4);
+    if(s.sun.el > -.07){ s.lDir = s.sun.dir; s.lCol = sl.map(function(x){ return x * (1 - s.storm * .6); }); }
+    else { s.lDir = s.moon.dir[1] > 0 ? s.moon.dir : [0, 1, 0]; s.lCol = [.016 * illum * moonUp, .019 * illum * moonUp, .026 * illum * moonUp]; }
+    var k = .25 + .75 * day;
+    s.ambTop = [.10 * k + .004, .14 * k + .006, .22 * k + .012].map(function(x){ return x * (1 - s.storm * .45); });
+    s.ambBot = [.07 * k + .003, .08 * k + .004, .10 * k + .008].map(function(x){ return x * (1 - s.storm * .5); });
+    if(e > -4 && e < 12){ var w = 1 - Math.abs(e - 3) / 9; s.ambBot = s.ambBot.map(function(x, i){ return x + [.10, .05, .03][i] * w * (1 - s.cover * .5); }); }
+    s.sunVis = Math.max(0, Math.min(1, (e + 1) / 3));
+    s.sunTint = [1, .80 + .18 * Math.min(1, Math.max(0, e / 25)), .55 + .40 * Math.min(1, Math.max(0, e / 30))];
+    s.rays = s.sunVis * Math.max(0, Math.min(1, s.cover * 3)) * (1 - s.storm) * .9;
     return s;
   }
 
 
-  var cv = null, gl = null, prog = null, U = {}, raf = 0, running = false, lost = false, live = false, scale = 1, t0 = performance.now();
-  var slow = 0, lastDraw = 0, flash = 0, flashAt = [.5, .8], nextBolt = 0, boltSeq = [], scrollAt = -1e9, S = null, sAt = 0;
-  function still(){ return !!window.__rudyLite || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
-
-  function compile(type, src){ var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
-    if(!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('sky shader: ' + gl.getShaderInfoLog(sh)); return sh; }
+  // ---- WebGL plumbing --------------------------------------------------------------------------------------------
+  var cv = null, gl = null, P = {}, T = {}, F = {}, noiseTex = null, lost = false, live = false, running = false, raf = 0, frame = 0;
+  var t0 = performance.now(), lastDraw = 0, S = null, sAt = 0, flash = 0, flashAt = [.5, .8], nextBolt = 0, boltSeq = [], scrollAt = -1e9;
+  var quality = 1, slow = 0;
+  function prog(fs, names){
+    function sh(type, src){ var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('sky shader: ' + gl.getShaderInfoLog(s)); return s; }
+    var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p); if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('sky link: ' + gl.getProgramInfoLog(p));
+    var u = {}; names.forEach(function(n){ u[n] = gl.getUniformLocation(p, n); }); return { p: p, u: u };
+  }
+  function tex(w, h, data, repeat){
+    var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    var wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap); return t;
+  }
+  function fbo(t){ var f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; }
   function setup(){
     gl = cv.getContext('webgl', { alpha:false, antialias:false, depth:false, stencil:false, premultipliedAlpha:false, preserveDrawingBuffer:false, powerPreference:'low-power' });
     if(!gl) return false;
-    prog = gl.createProgram(); gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
-    gl.linkProgram(prog); if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('sky link: ' + gl.getProgramInfoLog(prog));
-    gl.useProgram(prog);
-    var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    var loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ['uRes', 'uSun', 'uMoon', 'uFlashAt', 'uT', 'uElev', 'uCover', 'uStorm', 'uRain', 'uFlash', 'uFog', 'uPhase'].forEach(function(k){ U[k] = gl.getUniformLocation(prog, k); });
-    return true;
+    P.a = prog(FS1, ['uRes', 'uT', 'uCover', 'uStorm', 'uFlash', 'uFovH', 'uNight', 'uSun', 'uLDir', 'uLCol', 'uAmbTop', 'uAmbBot', 'uFlashAt', 'uNoise']);
+    P.b = prog(FS1B, ['uA', 'uSunUV', 'uAsp', 'uAmt']);
+    P.c = prog(FS2, ['uA', 'uB', 'uRes', 'uSunUV', 'uMoonUV', 'uSunTint', 'uT', 'uSunVis', 'uNight', 'uRain', 'uFog', 'uPhase', 'uMoonVis', 'uFlash']);
+    P.d = prog(FS3, ['uC', 'uA', 'uRes', 'uT', 'uRain']);
+    var quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    // 3D value noise from one 2D texture: G = R shifted by (37, 17), one step in z (see n3 in P1)
+    var N = 256, rnd = new Uint8Array(N * N), px = new Uint8Array(N * N * 4), seed = 12345;
+    for(var i = 0; i < N * N; i++){ seed = (seed * 16807) % 2147483647; rnd[i] = seed & 255; }
+    for(var y = 0; y < N; y++) for(var x = 0; x < N; x++){ var k = (y * N + x) * 4; px[k] = rnd[y * N + x]; px[k + 1] = rnd[((y + 17) & 255) * N + ((x + 37) & 255)]; px[k + 3] = 255; }
+    noiseTex = tex(N, N, px, true);
+    T = {}; F = {}; return true;
   }
-  function draw(now){
+  function sizes(){
+    var cssW = cv.clientWidth || document.documentElement.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 2) * quality;
+    var w = Math.max(1, Math.round(cssW * dpr)), h = Math.round(H_CSS * dpr);
+    var lw = Math.max(1, Math.round(cssW * .5 * quality)), lh = Math.max(1, Math.round(H_CSS * .5 * quality));
+    if(cv.width !== w || cv.height !== h){ cv.width = w; cv.height = h; T.c = null; }
+    if(!T.a || T.lw !== lw || T.lh !== lh){ T.a = tex(lw, lh); F.a = fbo(T.a); T.b = tex(lw, lh); F.b = fbo(T.b); T.lw = lw; T.lh = lh; }
+    if(!T.c){ T.c = tex(w, h); F.c = fbo(T.c); }
+  }
+  function use(p, f, w, h){ gl.useProgram(p.p); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); }
+  function bindTex(unit, t, loc){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, unit); }
+  function draw(now, full){
     if(!gl || lost) return;
-    if(!S || now - sAt > 15000){ S = scene(); sAt = now; }
-    if(S.bolt && !still() && now > nextBolt){            // a lightning strike: two or three flickers, then 3-10 s of quiet
-      var k = .6 + Math.random() * .4; flashAt = [.15 + Math.random() * .7, .62 + Math.random() * .3];
+    if(!S || now - sAt > 15000){ S = scene(); sAt = now; full = true; }
+    var calm = still();
+    if(S.bolt && !calm && now > nextBolt){             // a lightning strike: two or three flickers, then 3-10 s of quiet
+      var k = .6 + Math.random() * .4; flashAt = [.15 + Math.random() * .7, .65 + Math.random() * .3];
       boltSeq = [[0, k], [70, .15], [130, k * .9], [230, .35], [420, 0]].map(function(q){ return [now + q[0], q[1]]; });
       nextBolt = now + 3000 + Math.random() * 7000;
     }
     while(boltSeq.length > 1 && now >= boltSeq[1][0]) boltSeq.shift();
-    flash = boltSeq.length > 1 ? boltSeq[0][1] + (boltSeq[1][1] - boltSeq[0][1]) * ((now - boltSeq[0][0]) / (boltSeq[1][0] - boltSeq[0][0])) : 0;
-    var w = Math.round((cv.clientWidth || document.documentElement.clientWidth) * scale), h = Math.round(H_CSS * scale);
-    if(w > 0 && (cv.width !== w || cv.height !== h)){ cv.width = w; cv.height = h; }
-    gl.viewport(0, 0, cv.width, cv.height);
-    gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uSun, S.sun[0], S.sun[1]); gl.uniform2f(U.uMoon, S.moon[0], S.moon[1]);
-    gl.uniform2f(U.uFlashAt, flashAt[0], flashAt[1]); gl.uniform1f(U.uT, still() ? 40 : (now - t0) / 1000); gl.uniform1f(U.uElev, S.elev);
-    gl.uniform1f(U.uCover, S.cover); gl.uniform1f(U.uStorm, S.storm); gl.uniform1f(U.uRain, S.rain); gl.uniform1f(U.uFlash, Math.max(0, flash));
-    gl.uniform1f(U.uFog, S.fog); gl.uniform1f(U.uPhase, S.phase);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    flash = boltSeq.length > 1 ? Math.max(0, boltSeq[0][1] + (boltSeq[1][1] - boltSeq[0][1]) * ((now - boltSeq[0][0]) / (boltSeq[1][0] - boltSeq[0][0]))) : 0;
+    sizes();
+    var t = calm ? 40 : (now - t0) / 1000;
+    if(full || frame % 2 === 0 || flash > 0){            // the heavy pass: every other frame (clouds move slowly)
+      use(P.a, F.a, T.lw, T.lh); var u = P.a.u;
+      gl.uniform2f(u.uRes, T.lw, T.lh); gl.uniform1f(u.uT, t); gl.uniform1f(u.uCover, S.cover); gl.uniform1f(u.uStorm, S.storm);
+      gl.uniform1f(u.uFlash, flash); gl.uniform1f(u.uFovH, FOVH); gl.uniform1f(u.uNight, S.night);
+      gl.uniform3fv(u.uSun, S.sun.dir); gl.uniform3fv(u.uLDir, S.lDir); gl.uniform3fv(u.uLCol, S.lCol); gl.uniform3fv(u.uAmbTop, S.ambTop); gl.uniform3fv(u.uAmbBot, S.ambBot);
+      gl.uniform2fv(u.uFlashAt, flashAt); bindTex(0, noiseTex, u.uNoise); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      use(P.b, F.b, T.lw, T.lh); u = P.b.u; bindTex(0, T.a, u.uA);
+      gl.uniform2fv(u.uSunUV, S.sun.uv); gl.uniform2f(u.uAsp, T.lw / T.lh, 1); gl.uniform1f(u.uAmt, S.rays); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    frame++;
+    var rain = S.rain > 0;
+    use(P.c, rain ? F.c : null, cv.width, cv.height); var c = P.c.u;
+    bindTex(0, T.a, c.uA); bindTex(1, T.b, c.uB);
+    gl.uniform2f(c.uRes, cv.width, cv.height); gl.uniform2fv(c.uSunUV, S.sun.uv); gl.uniform2fv(c.uMoonUV, S.moon.uv); gl.uniform3fv(c.uSunTint, S.sunTint);
+    gl.uniform1f(c.uT, t); gl.uniform1f(c.uSunVis, S.sunVis); gl.uniform1f(c.uNight, S.night); gl.uniform1f(c.uRain, S.rain); gl.uniform1f(c.uFog, S.fog);
+    gl.uniform1f(c.uPhase, S.phase); gl.uniform1f(c.uMoonVis, S.moonVis); gl.uniform1f(c.uFlash, flash); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if(rain){ use(P.d, null, cv.width, cv.height); var d = P.d.u; bindTex(0, T.c, d.uC); bindTex(1, T.a, d.uA);
+      gl.uniform2f(d.uRes, cv.width, cv.height); gl.uniform1f(d.uT, t); gl.uniform1f(d.uRain, S.rain); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   }
   function homeOn(){ var h = document.getElementById('page-home'); return !!(h && h.classList.contains('active')); }
   function wanted(){ var c = document.body.classList; return enabled() && c.contains('dark') && c.contains('corp') && homeOn() && !document.hidden; }
@@ -25812,7 +25914,7 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
     if(now - lastDraw < 33) return;                       // at most 30 frames a second
     if((now - scrollAt < 180 || now < (window.__rudyBusyUntil || 0)) && !(S && S.rain > 0)) return;   // hold while scrolling / changing page (rain keeps falling)
     var dt = now - lastDraw; lastDraw = now;
-    if(dt > 55 && dt < 400){ if(++slow > 45 && scale > .5){ scale = scale > .75 ? .75 : .5; slow = 0; } } else if(slow > 0) slow--;
+    if(dt > 55 && dt < 400){ if(++slow > 45 && quality > .5){ quality = quality > .75 ? .75 : .5; slow = 0; } } else if(slow > 0) slow--;
     draw(now);
   }
   function stop(){ running = false; if(raf){ cancelAnimationFrame(raf); raf = 0; } }
@@ -25822,7 +25924,7 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
       live = on;
       document.documentElement.classList.toggle('ios-live', on);
       if(!on){ stop(); return; }
-      if(!was){ S = null; draw(performance.now()); }    // the first frame at once: no black frame when home appears
+      if(!was){ S = null; draw(performance.now(), true); }   // the first frame at once: no black frame when home appears
       if(still()) stop();
       else if(!running){ running = true; lastDraw = 0; if(!raf) raf = requestAnimationFrame(loop); }
     } catch(e){ try { document.documentElement.classList.remove('ios-live'); stop(); live = false; } catch(_){} }
@@ -25839,6 +25941,7 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
     try { if(typeof haptic === 'function') haptic('light'); } catch(e){}
     try { showToast(on ? 'ท้องฟ้าเคลื่อนไหวตามสภาพอากาศแล้ว' : 'ใช้ท้องฟ้าแบบภาพนิ่งแล้ว', 'success'); } catch(e){}
   };
+  function refreshWx(){ try { if(window.__wx && window.__wx.fetch) window.__wx.fetch(false); } catch(e){} }   // the cached weather (30-min TTL)
   function init(){
     try {
       btn();
@@ -25862,19 +25965,21 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
       new MutationObserver(sync).observe(document.body, { attributes:true, attributeFilter:['class'] });
       document.addEventListener('visibilitychange', function(){ live = live && !document.hidden; sync(); if(!document.hidden) refreshWx(); });
       document.addEventListener('scroll', function(){ scrollAt = performance.now(); }, { passive:true, capture:true });
-      window.addEventListener('rudywx', function(){ S = null; if(live && still()) draw(performance.now()); });
-      setInterval(function(){ if(!live) return; refreshWx(); if(still()){ S = null; draw(performance.now()); } }, 5 * 60 * 1000);
-      // for the tests: the state, and the colour at a point (fractions of the canvas, 0,0 = bottom left) of a fresh frame
+      window.addEventListener('rudywx', function(){ S = null; if(live && still()) draw(performance.now(), true); });
+      setInterval(function(){ if(!live) return; refreshWx(); if(still()){ S = null; draw(performance.now(), true); } }, 5 * 60 * 1000);
+      // for the tests: the state, the scene, the colour at a point (fractions of the canvas, 0,0 = bottom left) of a
+      // freshly drawn frame, and how long one full frame takes
       window.rudyLiveSky = {
-        state: function(){ return { live:live, running:running, still:still(), lost:lost, scale:scale, gl:!!gl, w:cv.width, h:cv.height }; },
+        state: function(){ return { live:live, running:running, still:still(), lost:lost, scale:quality, quality:quality, gl:!!gl, w:cv.width, h:cv.height, lw:T.lw, lh:T.lh }; },
         scene: function(){ return scene(); },
-        sample: function(fx, fy){ if(!gl || lost) return null; S = null; draw(performance.now()); var px = new Uint8Array(4);
-          gl.readPixels(Math.min(cv.width - 1, Math.floor(fx * cv.width)), Math.min(cv.height - 1, Math.floor(fy * cv.height)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [px[0], px[1], px[2]]; }
+        sample: function(fx, fy){ if(!gl || lost) return null; S = null; draw(performance.now(), true); var px = new Uint8Array(4);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.readPixels(Math.min(cv.width - 1, Math.floor(fx * cv.width)), Math.min(cv.height - 1, Math.floor(fy * cv.height)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [px[0], px[1], px[2]]; },
+        frameMs: function(){ if(!gl || lost) return null; var a = performance.now(); draw(a, true); gl.finish(); return performance.now() - a; }
       };
       sync();
-    } catch(e){ try { console.warn('[v446 live sky] off:', e && e.message); document.documentElement.classList.remove('ios-live'); stop(); live = false; } catch(_){} }
+    } catch(e){ try { console.warn('[v447 live sky] off:', e && e.message); document.documentElement.classList.remove('ios-live'); stop(); live = false; } catch(_){} }
   }
-  function refreshWx(){ try { if(window.__wx && window.__wx.fetch) window.__wx.fetch(false); } catch(e){} }   // the cached weather (30-min TTL)
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
