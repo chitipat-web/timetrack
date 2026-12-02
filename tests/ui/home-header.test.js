@@ -1,11 +1,21 @@
-// The top of home: the date line names Israel's time zone as it is that day — IST in winter (UTC+2), IDT in summer
-// (UTC+3) — whatever zone the phone itself is set to (v445).
+// The top of home.
+//  - The date line names Israel's time zone as it is that day — IST in winter (UTC+2), IDT in summer (UTC+3) —
+//    whatever zone the phone itself is set to (v445).
+//  - The live weather sky behind it (v446, iPhone look, dark): drawn on home only, from the weather and the sun; stops
+//    on another page, in the background or switched off (the still gradient returns); survives a lost WebGL context;
+//    one still frame in battery-saver mode. Where the browser has no WebGL, the still gradient simply stays.
 'use strict';
 const { ok, section, finish, crash, launch, openApp, WORKER } = require('../lib/harness');
+
+const D = '2026-12-02', SUN = { sunrise: 378, sunset: 998 };   // Tsofar, early December: 06:18 / 16:38
+const wx = (at, code, cloud) => JSON.stringify(Object.assign({ ts: Date.parse(at), date: D, code, isDay: 1, cloud, temp: 17, days: [] }, SUN));
+const sky = (at, code, cloud, more) => Object.assign({ rudy_live_sky: '1', tt_sky_wx: wx(at, code, cloud) }, more || {});
+const isClear = c => /^rgba\(0, 0, 0, 0\)$|^transparent$/.test(c);
 
 let b;
 (async () => {
   b = await launch();
+
   section('the date line\'s time zone');
   for (const [when, tz, want, clock] of [
     ['2026-12-02T10:00:00+02:00', 'Asia/Jerusalem', 'IST', '10:00'],   // winter
@@ -19,4 +29,100 @@ let b;
     ok(txt.endsWith(clock + ' ' + want) && !errors.length, `${when} (phone in ${tz}): "${txt}"`);
     await ctx.close();
   }
+
+  section('the live sky');
+  const AM = `${D}T10:00:00+02:00`;
+  let { ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 3000, storage: sky(AM, 0, 4) });
+  const S = () => p.evaluate(() => window.rudyLiveSky ? window.rudyLiveSky.state() : null);
+  const liveClass = () => p.evaluate(() => document.documentElement.classList.contains('ios-live'));
+  let st = await S();
+  if (!st || !st.gl) {
+    // this browser build has no WebGL: the module must leave the page exactly as before
+    const bg = await p.evaluate(() => getComputedStyle(document.getElementById('app-shell')).backgroundImage);
+    ok(!(await liveClass()) && /gradient/.test(bg) && !errors.length, `no WebGL here — the still gradient stays (${bg.slice(0, 40)}…), no page errors`);
+    await ctx.close();
+    return;
+  }
+  ok(st.live && st.running && !st.still && (await liveClass()), `home, iPhone look, dark: the live sky runs ${JSON.stringify(st)}`);
+  const lay = await p.evaluate(() => { const c = document.getElementById('ios-live-sky'), r = c.getBoundingClientRect();
+    return { d: getComputedStyle(c).display, top: r.top + scrollY, h: r.height, w: r.width, vw: innerWidth, body: getComputedStyle(document.body).backgroundColor,
+      shell: getComputedStyle(document.getElementById('app-shell')).backgroundColor, wide: document.documentElement.scrollWidth > innerWidth + 1 }; });
+  ok(lay.d === 'block' && lay.top === 0 && lay.h === 620 && lay.w === lay.vw && isClear(lay.body) && isClear(lay.shell) && !lay.wide,
+    `behind the top of home: 620 px at the top, full width, the page lets it through, no sideways scroll ${JSON.stringify(lay)}`);
+  const top = await p.evaluate(() => rudyLiveSky.sample(.5, .97)), foot = await p.evaluate(() => rudyLiveSky.sample(.5, .02));
+  ok(top && top[2] > 120 && top[2] > top[0] + 40, `a clear morning: blue at the top ${JSON.stringify(top)}`);
+  ok(foot && Math.max(...foot) < 14, `fades into the page's black at the bottom ${JSON.stringify(foot)}`);
+  const hit = await p.evaluate(() => { const el = document.elementFromPoint(120, 360); return el && el.id !== 'ios-live-sky'; });
+  ok(hit, 'taps go to the app, not to the sky');
+
+  await p.evaluate(() => showPage('history', document.querySelector('.nav-btn[data-page="history"]')));
+  await p.waitForFunction(() => !!document.querySelector('#page-history.active'), null, { timeout: 10000 });
+  await p.waitForTimeout(300);
+  st = await S();
+  const bodyBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  ok(!st.live && !st.running && !(await liveClass()) && !isClear(bodyBg), `another page: stopped, hidden, the page background back (${bodyBg})`);
+  await p.evaluate(() => showPage('home', document.querySelector('.nav-btn[data-page="home"]')));
+  await p.waitForFunction(() => !!document.querySelector('#page-home.active'), null, { timeout: 10000 });
+  await p.waitForTimeout(300);
+  st = await S();
+  ok(st.live && st.running, 'back on home: running again');
+
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  st = await S();
+  ok(!st.live && !st.running, 'the app in the background: stopped');
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  ok((await S()).running, 'back on screen: running');
+
+  await p.evaluate(() => rudyToggleLiveSky());
+  st = await S();
+  const off = await p.evaluate(() => ({ k: localStorage.getItem('rudy_live_sky'), bg: getComputedStyle(document.getElementById('app-shell')).backgroundImage }));
+  ok(!st.live && !st.running && off.k === '0' && /gradient/.test(off.bg), `switched off: the still gradient again (${off.bg.slice(0, 30)}…)`);
+  await p.evaluate(() => showPage('settings', document.querySelector('.nav-btn[data-page="settings"]')));
+  await p.waitForFunction(() => !!document.querySelector('#page-settings.active'), null, { timeout: 10000 });
+  await p.waitForTimeout(400);
+  const row = await p.evaluate(() => { const r = document.getElementById('livesky-btn'); return { shown: !!r && getComputedStyle(r).display !== 'none', label: r && r.getAttribute('data-label'), on: r && r.getAttribute('data-on') }; });
+  ok(row.shown && row.label === 'ท้องฟ้าเคลื่อนไหว' && row.on === '0', `Settings › ธีม: the "ท้องฟ้าเคลื่อนไหว" switch, off ${JSON.stringify(row)}`);
+  await p.locator('#livesky-btn').click();
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => document.getElementById('livesky-btn').getAttribute('data-on') === '1' && localStorage.getItem('rudy_live_sky') === '1'), 'tapping it switches it back on');
+  await p.evaluate(() => showPage('home', document.querySelector('.nav-btn[data-page="home"]')));
+  await p.waitForFunction(() => !!document.querySelector('#page-home.active'), null, { timeout: 10000 });
+  await p.waitForTimeout(300);
+  ok((await S()).running, 'and the sky runs on home again');
+
+  const lostOk = await p.evaluate(async () => {
+    const x = document.getElementById('ios-live-sky').getContext('webgl').getExtension('WEBGL_lose_context');
+    if (!x) return 'no extension';
+    x.loseContext(); await new Promise(r => setTimeout(r, 200));
+    const a = window.rudyLiveSky.state(), cls = document.documentElement.classList.contains('ios-live');
+    x.restoreContext(); await new Promise(r => setTimeout(r, 400));
+    const c = window.rudyLiveSky.state();
+    return { lostOff: a.lost && !a.live && !cls, back: !c.lost && c.live && c.running };
+  });
+  ok(lostOk === 'no extension' || (lostOk.lostOff && lostOk.back), `WebGL context lost → the gradient; restored → the sky again ${JSON.stringify(lostOk)}`);
+  ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+  await ctx.close();
+
+  // the scene follows the weather and the sun
+  const PM = `${D}T20:30:00+02:00`, ST = `${D}T15:00:00+02:00`;
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: PM, settle: 2500, storage: sky(PM, 0, 4) }));
+  const night = await p.evaluate(() => [rudyLiveSky.sample(.5, .97), rudyLiveSky.scene()]);
+  ok(night[0] && night[0][0] + night[0][1] + night[0][2] < 90 && night[1].elev < -.2, `20:30: a dark night sky ${JSON.stringify(night[0])} (sun ${night[1].elev.toFixed(2)})`);
+  await ctx.close();
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: ST, settle: 2500, storage: sky(ST, 95, 100) }));
+  const storm = await p.evaluate(() => rudyLiveSky.scene());
+  ok(storm.rain >= .8 && storm.bolt && storm.cover === 1, `a thunderstorm (code 95): rain ${storm.rain}, lightning ${storm.bolt}, cover ${storm.cover}`);
+  await ctx.close();
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { tt_lite: '1' }) }));
+  st = await p.evaluate(() => rudyLiveSky.state());
+  ok(st.live && st.still && !st.running, `battery saver: one still frame, nothing animates ${JSON.stringify(st)}`);
+  ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+  await ctx.close();
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { tt_dark: 'light' }) }));
+  ok(!(await p.evaluate(() => document.documentElement.classList.contains('ios-live'))), 'light mode: the still sky as before');
+  await ctx.close();
+  ({ ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 2500, storage: sky(AM, 0, 4, { tt_ui: 'glass', rudy_ios: '0' }) }));
+  const g = await p.evaluate(() => ({ cv: !!document.getElementById('ios-live-sky'), btn: getComputedStyle(document.getElementById('livesky-btn')).display }));
+  ok(!g.cv && g.btn === 'none', `other looks: no live sky, no switch ${JSON.stringify(g)}`);
+  await ctx.close();
 })().catch(crash).finally(async () => { if (b) await b.close().catch(() => {}); finish(); });

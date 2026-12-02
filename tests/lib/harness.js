@@ -80,7 +80,9 @@ const WORKER = { id: 'u2', name: 'สมชาย <b>ทดลอง</b>', email
 const WORKER2 = { id: 'u3', name: 'Test Three', email: 'three@example.com', role: 'employee', dept: '' };
 
 // The owner's look: iOS style, dark. Other looks: { tt_ui: 'glass' } / { tt_dark: 'light' } etc.
-const LOOK = { tt_ui: 'corp', tt_sky: '0', tt_dark: 'dark', rudy_ios: '1', rudy_fab_hint: '1' };
+// The live sky (v446) is off here: drawn in software on a test machine it would slow every UI test down; it has its
+// own checks in ui/home-header.test.js ({ rudy_live_sky: '1' }).
+const LOOK = { tt_ui: 'corp', tt_sky: '0', tt_dark: 'dark', rudy_ios: '1', rudy_fab_hint: '1', rudy_live_sky: '0' };
 
 // Opens index.html signed in as `user` with `records` and `employees`, Firebase offline. Returns { ctx, p, errors }.
 async function openApp(browser, o) {

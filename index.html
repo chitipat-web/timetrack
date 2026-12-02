@@ -4330,6 +4330,7 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
         <div class="lg-level-ends"><span>ใสสุด</span><span>ทึบ / ย้อมสี</span></div>
       </div>
       <button class="btn-secondary" onclick="rudyToggleUltra()" id="ultra-btn" style="width:100%;margin-bottom:8px">✨ กราฟิกสูงสุด (Ultra): ปิด</button>
+      <button class="btn-secondary" onclick="rudyToggleLiveSky()" id="livesky-btn" style="width:100%;margin-bottom:8px;display:none">🌦️ ท้องฟ้าเคลื่อนไหว: เปิด</button>
       <button class="btn-secondary" onclick="rudyToggleTilt()" id="tilt-btn" style="width:100%;margin-bottom:8px">📱 ท้องฟ้าเอียงตามมือ: ปิด</button>
       <button class="btn-secondary" onclick="rudyToggleLite()" id="lite-btn" style="width:100%;margin-bottom:8px">🔋 โหมดประหยัดแบต: ปิด</button>
       <button class="btn-secondary" onclick="rbFabReset()" id="fab-reset-btn" style="width:100%;margin-bottom:8px;display:none">↩️ ย้ายผู้ช่วย AI กลับมุมขวาล่าง</button>
@@ -11511,7 +11512,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v445';
+const APP_VERSION = 'v446';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -25576,7 +25577,8 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
 // v381: iPhone look, step 2 — the still sky behind the top of home, and iOS tab names / icons.
 // The sky colour comes from the time of day (sunrise / sunset from the weather cache the app already
 // keeps, else 06:00 / 18:30) and the current weather; it is set as two CSS variables (dark / light) and
-// re-checked every 5 minutes — nothing animates.
+// re-checked every 5 minutes — nothing animates. (v446: in dark mode a live sky is drawn over it — see the next script;
+// this gradient stays as its fallback.)
 (function(){
   'use strict';
   if(!window.__rudyIOS) return;
@@ -25628,6 +25630,252 @@ html.ios body.corp .hq-pay-ic{ display:none !important; }
     } catch(e){}
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', nav); else nav();
+})();
+</script>
+<script>
+// v446: live weather sky for the iPhone look, dark mode — drawn like the iPhone Weather app (the owner chose it over
+// photos): sky colour from the real sun (Tsofar sunrise / sunset from the weather the app already keeps), clouds from
+// the measured cloud cover that drift with the wind, rain when it rains, lightning in a storm, stars and the moon (its
+// real phase) at night. It replaces the still gradient behind the top of home (v381), which stays underneath: no
+// WebGL, a lost context or the switch off (Settings › ธีม › ท้องฟ้าเคลื่อนไหว) → the gradient, as before.
+// Light on the phone: at most 30 frames a second at CSS-pixel resolution (a slow phone drops to 75% / 50% by itself),
+// only while home is on screen and the app is visible, held while scrolling or changing page; battery saver or
+// iPhone "Reduce Motion" → one still frame, redrawn every 5 minutes.
+(function(){
+  'use strict';
+  if(!window.__rudyIOS) return;
+  var OFF_KEY = 'rudy_live_sky';                       // '0' = off (Settings), anything else = on
+  var H_CSS = 620;                                     // the same height as the still sky it replaces
+  function enabled(){ try { return localStorage.getItem(OFF_KEY) !== '0'; } catch(e){ return true; } }
+
+  var VS = 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+  var FS = [
+    'precision highp float;',
+    'varying vec2 v;',
+    'uniform vec2 uRes,uSun,uMoon,uFlashAt;',
+    'uniform float uT,uElev,uCover,uStorm,uRain,uFlash,uFog,uPhase;',
+    'float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}',
+    'float nz(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);',
+    ' return mix(mix(h12(i),h12(i+vec2(1,0)),u.x),mix(h12(i+vec2(0,1)),h12(i+vec2(1,1)),u.x),u.y);}',
+    'const mat2 M=mat2(1.6,1.2,-1.2,1.6);',
+    'float fbm5(vec2 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*nz(p);p=M*p;a*=.5;}return s;}',
+    'float fbm3(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*nz(p);p=M*p;a*=.5;}return s;}',
+    // sky colour: night → twilight → golden hour → day, by the sun's elevation; y 0 = horizon, 1 = top
+    'vec3 sky(float y,float e){',
+    ' vec3 nT=vec3(.010,.018,.050),nH=vec3(.035,.062,.140);',
+    ' vec3 tT=vec3(.055,.075,.215),tH=vec3(.700,.380,.360);',
+    ' vec3 gT=vec3(.120,.270,.580),gH=vec3(.980,.600,.360);',
+    ' vec3 dT=vec3(.075,.300,.700),dH=vec3(.500,.720,.940);',
+    ' float kt=smoothstep(-.30,-.03,e),kg=smoothstep(-.05,.10,e),kd=smoothstep(.07,.40,e);',
+    ' vec3 T=mix(mix(mix(nT,tT,kt),gT,kg),dT,kd),B=mix(mix(mix(nH,tH,kt),gH,kg),dH,kd);',
+    ' return mix(B,T,pow(clamp(y,0.,1.),.55));}',
+    'float rainL(vec2 u,vec2 asp,float s,float sp,float th){',
+    ' vec2 q=vec2(u.x*asp.x*s,u.y*s*.42+uT*sp);q.x+=q.y*.10;',
+    ' vec2 i=floor(q),f=fract(q);float h=h12(i);',
+    ' float x=abs(f.x-(.15+.7*fract(h*13.7)));',
+    ' float len=.25+.35*fract(h*29.3);',
+    ' return step(th,h)*smoothstep(.06,.0,x)*smoothstep(.0,.08,f.y)*(1.-smoothstep(len*.6,len,f.y));}',
+    'float star(vec2 u,vec2 asp){',
+    ' vec2 q=u*asp*58.,i=floor(q),f=fract(q);float h=h12(i+7.);',
+    ' if(h<.955)return 0.;',
+    ' vec2 c=.2+.6*vec2(fract(h*37.1),fract(h*91.7));',
+    ' float tw=.6+.4*sin(uT*(.8+2.6*fract(h*7.3))+h*40.);',
+    ' return smoothstep(.16,.0,length(f-c))*tw*(.35+.65*fract(h*53.1));}',
+    'void main(){',
+    ' vec2 asp=vec2(uRes.x/uRes.y,1.);',
+    ' float e=uElev,day=smoothstep(-.14,.10,e),night=1.-smoothstep(-.22,.02,e);',
+    ' float hy=clamp((v.y-.30)/.70,0.,1.);',                       // 0 at the horizon line, 1 at the top
+    ' vec3 col=sky(hy,e);',
+    ' vec3 grey=mix(vec3(.030,.035,.050),vec3(.42,.46,.52),day);',
+    ' col=mix(col,grey,clamp(uCover*.55+uStorm*.45,0.,1.)*.8);',  // overcast / storm: a greyer sky
+    // the sun: warm and low at sunrise / sunset, white at noon
+    ' vec3 sunC=mix(vec3(1.,.50,.22),vec3(1.,.95,.84),smoothstep(.0,.35,e));',
+    ' vec2 ds=(v-uSun)*asp;float r=length(ds);',
+    ' float sunUp=smoothstep(-.10,.03,e);',
+    ' float glow=(exp(-r*2.6)*.42+exp(-r*9.)*.55)*sunUp*(1.-.75*uCover);',
+    ' col+=sunC*glow;',
+    ' col=mix(col,vec3(1.,.98,.92),smoothstep(.040,.030,r)*smoothstep(-.02,.04,e)*(1.-.92*uCover));',
+    // stars and the moon at night
+    ' float st=star(v,asp)*night*(1.-uCover);',
+    ' vec2 dm=(v-uMoon)*asp/.028;float mr=length(dm);',
+    ' float a=uPhase*6.2831853;vec3 L=vec3(sin(a),0.,-cos(a));',
+    ' vec3 N=vec3(dm,sqrt(max(0.,1.-mr*mr)));',
+    ' float lit=smoothstep(-.04,.06,dot(N,L));',
+    ' float disk=smoothstep(1.,.92,mr)*night;',
+    ' float frac=.5-.5*cos(a);',
+    ' vec3 moonC=vec3(.93,.92,.88)*(.86+.14*nz(dm*3.+3.))*(lit*.95+.05);',
+    // clouds: fbm on a sky plane seen in perspective (small near the horizon, large overhead), drifting with the wind
+    ' float z=1./(hy*.95+.22);',
+    ' vec2 q=vec2((v.x-.5)*asp.x*z,z)*1.35+vec2(uT*.016,-uT*.003);',
+    ' vec2 w=vec2(fbm3(q*.8+vec2(0.,uT*.006)),fbm3(q*.8+vec2(5.2,1.3)));',
+    ' float n=fbm5(q+.55*w)+.10*(nz(q*7.3+w*2.)-.5);',
+    ' float th=mix(.80,.26,uCover);',
+    ' float dens=smoothstep(th,th+.07+.30*uCover,n)*(.25+.75*smoothstep(.0,.25,hy+.12));',
+    ' vec2 ld=normalize((uSun-v)*asp+vec2(1e-4));',
+    ' float n2=fbm5(q+.55*w+ld*.10);',
+    ' float sh=clamp(.58+(n-n2)*3.6,0.,1.);',
+    ' vec3 litC=mix(vec3(.97,.97,.98),sunC,.20+.60*(1.-smoothstep(.0,.3,e)));',
+    ' vec3 shC=mix(vec3(.60,.65,.74),vec3(.70,.72,.76),uCover);',
+    ' shC=mix(shC,col*.8+vec3(.10),.25*(1.-smoothstep(.0,.3,e)));',
+    ' litC=mix(vec3(.15,.18,.25),litC,day);shC=mix(vec3(.045,.055,.090),shC,day);',
+    ' litC=mix(litC,mix(vec3(.11,.12,.15),vec3(.52,.55,.60),day),uStorm*.85);',
+    ' shC=mix(shC,mix(vec3(.03,.035,.045),vec3(.17,.18,.21),day),uStorm);',
+    ' vec3 cC=mix(shC,litC,sh)*(1.-.22*smoothstep(.55,1.,dens)*(1.-uStorm));',
+    ' cC+=sunC*dens*(1.-dens)*3.2*exp(-r*3.5)*day*.9;',       // silver lining towards the sun
+    ' cC+=vec3(.55,.58,.70)*dens*(1.-dens)*2.*exp(-length((v-uMoon)*asp)*5.)*night*frac*.35;',
+    ' col+=vec3(.55,.60,.75)*exp(-mr*.9)*.10*night*frac*(1.-uCover*.7);',   // moonlight halo
+    ' col=mix(col,moonC,disk);',
+    ' col+=st*vec3(.85,.9,1.);',
+    ' col=mix(col,cC,dens);',                                  // the clouds pass in front of the moon and the stars
+    // lightning lights the clouds from inside
+    ' col+=uFlash*(.20+.80*dens)*vec3(.72,.78,1.)*exp(-length((v-uFlashAt)*asp)*1.6);',
+    // rain: three layers of streaks at different depths
+    ' float rt=mix(.86,.40,uRain);',
+    ' float rn=rainL(v,asp,70.,5.2,rt)*.50+rainL(v,asp,42.,3.6,rt+.04)*.38+rainL(v,asp,24.,2.4,rt+.08)*.28;',
+    ' col=mix(col,mix(vec3(.30,.33,.40),vec3(.78,.82,.90),day),clamp(rn,0.,1.)*uRain);',
+    ' col=mix(col,mix(vec3(.05,.06,.08),vec3(.55,.58,.63),day),uFog*(.75-.35*hy));',
+    ' col*=1.-.10*smoothstep(.70,1.,v.y)*day;',                // a touch darker under the header text
+    ' col=mix(vec3(0.),col,smoothstep(.0,.42,v.y));',          // into the page's black below
+    ' gl_FragColor=vec4(col,1.);',
+    '}'].join('\n');
+
+  function readWx(){ try { return JSON.parse(localStorage.getItem('tt_sky_wx') || 'null'); } catch(e){ return null; } }
+  function scene(){
+    var wx = readWx(), fresh = !!(wx && wx.ts && Date.now() - wx.ts < 6 * 3600 * 1000);
+    var code = fresh ? wx.code : null, s = { cover: .12, storm: 0, rain: 0, fog: 0, bolt: false };
+    if(code != null){
+      if(code === 0) s.cover = .05; else if(code === 1) s.cover = .28; else if(code === 2) s.cover = .55;
+      else if(code === 3){ s.cover = .93; s.storm = .25; }
+      else if(code === 45 || code === 48){ s.cover = .55; s.fog = .7; }
+      else if(code >= 51 && code <= 57){ s.cover = .92; s.storm = .35; s.rain = .35; }
+      else if(code >= 61 && code <= 67){ s.cover = 1; s.storm = .5; s.rain = code <= 61 ? .5 : code <= 63 ? .75 : 1; }
+      else if((code >= 71 && code <= 77) || code === 85 || code === 86){ s.cover = .95; s.storm = .3; s.rain = .3; }
+      else if(code >= 80 && code <= 82){ s.cover = .9; s.storm = .45; s.rain = code === 80 ? .5 : code === 81 ? .75 : 1; }
+      else if(code >= 95){ s.cover = 1; s.storm = .85; s.rain = .9; s.bolt = true; }
+      if(code <= 3 && wx.cloud != null) s.cover = Math.max(.03, Math.min(1, wx.cloud / 100 * .95));   // measured cover refines clear..overcast
+    }
+    var rise = (wx && wx.sunrise != null) ? wx.sunrise : 360, set = (wx && wx.sunset != null) ? wx.sunset : 1110;
+    var n = (typeof _ilWall === 'function') ? _ilWall() : new Date(), m = n.getHours() * 60 + n.getMinutes() + n.getSeconds() / 60;
+    var f = (m - rise) / (set - rise), e, sx, sy;
+    if(f >= 0 && f <= 1) e = Math.sin(Math.PI * f) * .72;
+    else { var away = f < 0 ? rise - m : m - set; if(away < 0) away += 1440; e = -Math.min(1, away / 85) * .45; }
+    sx = .14 + .74 * Math.max(0, Math.min(1, f)); sy = .30 + Math.max(-.35, e) * 1.05;
+    // the moon: across the night sky, its real phase (days since a known new moon / the synodic month)
+    var nf = f > 1 ? (m - set) / (1440 - set + rise) : f < 0 ? (m + 1440 - set) / (1440 - set + rise) : 0;
+    var ph = (((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) / 29.530588853) % 1;
+    s.elev = e; s.sun = [sx, sy]; s.moon = [.18 + .66 * Math.max(0, Math.min(1, nf)), .905 + .04 * Math.sin(Math.PI * Math.max(0, Math.min(1, nf)))]; s.phase = ph;
+    return s;
+  }
+
+
+  var cv = null, gl = null, prog = null, U = {}, raf = 0, running = false, lost = false, live = false, scale = 1, t0 = performance.now();
+  var slow = 0, lastDraw = 0, flash = 0, flashAt = [.5, .8], nextBolt = 0, boltSeq = [], scrollAt = -1e9, S = null, sAt = 0;
+  function still(){ return !!window.__rudyLite || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+  function compile(type, src){ var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('sky shader: ' + gl.getShaderInfoLog(sh)); return sh; }
+  function setup(){
+    gl = cv.getContext('webgl', { alpha:false, antialias:false, depth:false, stencil:false, premultipliedAlpha:false, preserveDrawingBuffer:false, powerPreference:'low-power' });
+    if(!gl) return false;
+    prog = gl.createProgram(); gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog); if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('sky link: ' + gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ['uRes', 'uSun', 'uMoon', 'uFlashAt', 'uT', 'uElev', 'uCover', 'uStorm', 'uRain', 'uFlash', 'uFog', 'uPhase'].forEach(function(k){ U[k] = gl.getUniformLocation(prog, k); });
+    return true;
+  }
+  function draw(now){
+    if(!gl || lost) return;
+    if(!S || now - sAt > 15000){ S = scene(); sAt = now; }
+    if(S.bolt && !still() && now > nextBolt){            // a lightning strike: two or three flickers, then 3-10 s of quiet
+      var k = .6 + Math.random() * .4; flashAt = [.15 + Math.random() * .7, .62 + Math.random() * .3];
+      boltSeq = [[0, k], [70, .15], [130, k * .9], [230, .35], [420, 0]].map(function(q){ return [now + q[0], q[1]]; });
+      nextBolt = now + 3000 + Math.random() * 7000;
+    }
+    while(boltSeq.length > 1 && now >= boltSeq[1][0]) boltSeq.shift();
+    flash = boltSeq.length > 1 ? boltSeq[0][1] + (boltSeq[1][1] - boltSeq[0][1]) * ((now - boltSeq[0][0]) / (boltSeq[1][0] - boltSeq[0][0])) : 0;
+    var w = Math.round((cv.clientWidth || document.documentElement.clientWidth) * scale), h = Math.round(H_CSS * scale);
+    if(w > 0 && (cv.width !== w || cv.height !== h)){ cv.width = w; cv.height = h; }
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uSun, S.sun[0], S.sun[1]); gl.uniform2f(U.uMoon, S.moon[0], S.moon[1]);
+    gl.uniform2f(U.uFlashAt, flashAt[0], flashAt[1]); gl.uniform1f(U.uT, still() ? 40 : (now - t0) / 1000); gl.uniform1f(U.uElev, S.elev);
+    gl.uniform1f(U.uCover, S.cover); gl.uniform1f(U.uStorm, S.storm); gl.uniform1f(U.uRain, S.rain); gl.uniform1f(U.uFlash, Math.max(0, flash));
+    gl.uniform1f(U.uFog, S.fog); gl.uniform1f(U.uPhase, S.phase);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  function homeOn(){ var h = document.getElementById('page-home'); return !!(h && h.classList.contains('active')); }
+  function wanted(){ var c = document.body.classList; return enabled() && c.contains('dark') && c.contains('corp') && homeOn() && !document.hidden; }
+  function loop(now){
+    raf = 0; if(!running) return;
+    raf = requestAnimationFrame(loop);
+    if(now - lastDraw < 33) return;                       // at most 30 frames a second
+    if((now - scrollAt < 180 || now < (window.__rudyBusyUntil || 0)) && !(S && S.rain > 0)) return;   // hold while scrolling / changing page (rain keeps falling)
+    var dt = now - lastDraw; lastDraw = now;
+    if(dt > 55 && dt < 400){ if(++slow > 45 && scale > .5){ scale = scale > .75 ? .75 : .5; slow = 0; } } else if(slow > 0) slow--;
+    draw(now);
+  }
+  function stop(){ running = false; if(raf){ cancelAnimationFrame(raf); raf = 0; } }
+  function sync(){
+    try {
+      var on = wanted() && !!gl && !lost, was = live;
+      live = on;
+      document.documentElement.classList.toggle('ios-live', on);
+      if(!on){ stop(); return; }
+      if(!was){ S = null; draw(performance.now()); }    // the first frame at once: no black frame when home appears
+      if(still()) stop();
+      else if(!running){ running = true; lastDraw = 0; if(!raf) raf = requestAnimationFrame(loop); }
+    } catch(e){ try { document.documentElement.classList.remove('ios-live'); stop(); live = false; } catch(_){} }
+  }
+  function btn(){
+    var b = document.getElementById('livesky-btn'); if(!b) return;
+    b.style.display = '';
+    b.textContent = '🌦️ ท้องฟ้าเคลื่อนไหว: ' + (enabled() ? 'เปิด' : 'ปิด');
+  }
+  window.rudyToggleLiveSky = function(){
+    var on = !enabled();
+    try { localStorage.setItem(OFF_KEY, on ? '1' : '0'); } catch(e){}
+    btn(); sync();
+    try { if(typeof haptic === 'function') haptic('light'); } catch(e){}
+    try { showToast(on ? 'ท้องฟ้าเคลื่อนไหวตามสภาพอากาศแล้ว' : 'ใช้ท้องฟ้าแบบภาพนิ่งแล้ว', 'success'); } catch(e){}
+  };
+  function init(){
+    try {
+      btn();
+      var shell = document.getElementById('app-shell'), home = document.getElementById('page-home');
+      if(!shell || !home || document.getElementById('ios-live-sky')) return;
+      cv = document.createElement('canvas'); cv.id = 'ios-live-sky'; cv.setAttribute('aria-hidden', 'true');
+      shell.insertBefore(cv, shell.firstChild);
+      var css = document.createElement('style'); css.id = 'ios-live-sky-css';
+      css.textContent = '#ios-live-sky{display:none;position:absolute;left:0;top:0;width:100%;height:' + H_CSS + 'px;z-index:-1;pointer-events:none}' +
+        'html.ios.ios-live #ios-live-sky{display:block}' +
+        // the page behind it lets the sky through (only while it is shown: home, iPhone look, dark)
+        'html.ios.ios-live body.corp.dark, html.ios.ios-live body.corp.dark #app-shell:has(#page-home.active){background:transparent !important;background-image:none !important}' +
+        // white header text stays readable on a bright sky
+        'html.ios.ios-live #page-home .ha-greet-name{text-shadow:0 1px 3px rgba(0,0,0,.45),0 0 12px rgba(0,0,0,.18)}' +
+        'html.ios.ios-live #page-home .ha-greet-hi{color:rgba(255,255,255,.94) !important;text-shadow:0 1px 2px rgba(0,0,0,.6),0 0 10px rgba(0,0,0,.30)}';
+      document.head.appendChild(css);
+      cv.addEventListener('webglcontextlost', function(ev){ ev.preventDefault(); lost = true; sync(); }, false);
+      cv.addEventListener('webglcontextrestored', function(){ try { lost = !setup(); } catch(e){ lost = true; } live = false; sync(); }, false);
+      if(!setup()) return;                                  // no WebGL: the still gradient stays
+      new MutationObserver(sync).observe(home, { attributes:true, attributeFilter:['class'] });
+      new MutationObserver(sync).observe(document.body, { attributes:true, attributeFilter:['class'] });
+      document.addEventListener('visibilitychange', function(){ live = live && !document.hidden; sync(); if(!document.hidden) refreshWx(); });
+      document.addEventListener('scroll', function(){ scrollAt = performance.now(); }, { passive:true, capture:true });
+      window.addEventListener('rudywx', function(){ S = null; if(live && still()) draw(performance.now()); });
+      setInterval(function(){ if(!live) return; refreshWx(); if(still()){ S = null; draw(performance.now()); } }, 5 * 60 * 1000);
+      // for the tests: the state, and the colour at a point (fractions of the canvas, 0,0 = bottom left) of a fresh frame
+      window.rudyLiveSky = {
+        state: function(){ return { live:live, running:running, still:still(), lost:lost, scale:scale, gl:!!gl, w:cv.width, h:cv.height }; },
+        scene: function(){ return scene(); },
+        sample: function(fx, fy){ if(!gl || lost) return null; S = null; draw(performance.now()); var px = new Uint8Array(4);
+          gl.readPixels(Math.min(cv.width - 1, Math.floor(fx * cv.width)), Math.min(cv.height - 1, Math.floor(fy * cv.height)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [px[0], px[1], px[2]]; }
+      };
+      sync();
+    } catch(e){ try { console.warn('[v446 live sky] off:', e && e.message); document.documentElement.classList.remove('ios-live'); stop(); live = false; } catch(_){} }
+  }
+  function refreshWx(){ try { if(window.__wx && window.__wx.fetch) window.__wx.fetch(false); } catch(e){} }   // the cached weather (30-min TTL)
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
 <style id="lg-edge-v382">
@@ -26632,6 +26880,7 @@ html body #page-settings .card.ios-hide{ display:none !important; }
       'audio-btn':    { label:'เสียงในแอป', on:function(){ try { return !!_audioEnabled; } catch(e){ return ls('tt_audio') !== '0'; } } },
       'ambient-btn':  { label:'เสียงพื้นหลัง', on:function(){ try { return !!_ambientOn; } catch(e){ return ls('tt_ambient') === '1'; } } },
       'aichar-btn':   { label:'ผู้ช่วย AI แบบสาวน้อย', on:function(){ return !!(window.rudyAiCharGirl && window.rudyAiCharGirl()); } },   // v423
+      'livesky-btn':  { label:'ท้องฟ้าเคลื่อนไหว', on:function(){ return ls('rudy_live_sky') !== '0'; } },   // v446 (iPhone look only)
       'fab-reset-btn':{ label:'ย้ายผู้ช่วย AI กลับมุมขวาล่าง', go:true }
     };
     function refresh(){
