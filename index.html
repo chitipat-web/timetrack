@@ -3219,11 +3219,16 @@ window.rudyBusy = function(ms){ try { var u = performance.now() + (ms || 400); i
        audio stripped, H.264 yuv420p main/3.1 iOS-compat, ~1.9MB).
        MIN_LOADING_MS = 8500 to let it play through (v268: 2000 — video is cut by the fade).
        v236: the SW now bypasses this .mp4 / Range requests so iOS gets a
-       proper 206 and the video renders (a cached full-200 left it black). -->
+       proper 206 and the video renders (a cached full-200 left it black).
+       v450: a new video, the owner's pick from Gemini Veo — a neon city at night in
+       the rain, the camera rising to a cyan "RUDY" neon sign on a rooftop. 720×1280,
+       trimmed 10s→8s (1s off each end) so it still plays at ~2x, audio stripped,
+       H.264 main/3.1 yuv420p, ~2.2MB. "?v=450" makes phones fetch the new file at once
+       (rudyhr.web.app serves .mp4 with a 1-hour cache; the SW bypass is by path). -->
   <!-- v357: disablepictureinpicture — the splash can never pop out as a floating
        video window (iOS shows a hidden one as a dark "›" tab on the screen edge) -->
   <video id="splash-video" class="splash-video" autoplay muted playsinline webkit-playsinline preload="auto" disableRemotePlayback disablepictureinpicture>
-    <source src="./splash.mp4" type="video/mp4">
+    <source src="./splash.mp4?v=450" type="video/mp4">
   </video>
   <script>
   /* v237 iOS standalone-PWA autoplay kick. In Safari TAB the autoplay
@@ -3242,9 +3247,10 @@ window.rudyBusy = function(ms){ try { var u = performance.now() + (ms || 400); i
     // so play it faster: rate = duration / target (capped 1..4).
     // v271: target 6.9s (7s splash) -> ~1.17x.
     // v273: target 3.9s (4s splash) -> ~2.07x.
+    // v450: the new 8.0s video -> ~2.05x (the fallback below, until the length is known).
     // Set both default + current rate and re-apply on media events because
     // iOS resets playbackRate on load / play.
-    function speed(){ try { var d = v.duration; var r = (d && isFinite(d)) ? Math.max(1, Math.min(4, d / 3.9)) : 2.07; v.defaultPlaybackRate = r; if (Math.abs(v.playbackRate - r) > 0.01) v.playbackRate = r; } catch(e){} }
+    function speed(){ try { var d = v.duration; var r = (d && isFinite(d)) ? Math.max(1, Math.min(4, d / 3.9)) : 2.05; v.defaultPlaybackRate = r; if (Math.abs(v.playbackRate - r) > 0.01) v.playbackRate = r; } catch(e){} }
     speed();
     v.addEventListener('loadedmetadata', speed);
     v.addEventListener('playing', speed);
@@ -3541,7 +3547,8 @@ body.dark .slide-action{
    v221 AI splash video — portrait 720×1280 (9:16, matches phone aspect).
    Original 10s sped 1.25x to 8.08s, audio stripped, H.264 yuv420p main/3.1.
    `object-fit:cover` fills the screen fully (matching aspect → near-zero
-   crop). MIN_LOADING_MS = 4000, video played at ~2.07x to end in ~3.9s (v273). File: ./splash.mp4 (~1.8MB). */
+   crop). MIN_LOADING_MS = 4000, video played at ~2.07x to end in ~3.9s (v273). File: ./splash.mp4 (~1.8MB).
+   v450: replaced by the neon-city video (8.0s, ~2.2MB, ~2.05x) — see the note at the <video>. */
 .splash-video{
   position:absolute; inset:0;
   width:100%; height:100%;
@@ -11512,7 +11519,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v449';
+const APP_VERSION = 'v450';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
