@@ -102,11 +102,14 @@ async function launch() {
 // Collects a page's errors (uncaught exceptions). One notice is left out: the tests open index.html as a file, from
 // which no browser lets a page fetch its own files (version.json) — the app catches that, and on the real site (https)
 // the request works — but WebKit still reports it as a page error ("…/version.json?_=… due to access control checks.").
-// Only that notice, and only for a file next to the index.html under test; everything else counts.
+// Only that notice, and only for a file next to the index.html under test; everything else counts. WebKit gives the
+// same notice for a request the tests block on purpose (Firebase, the AI, the weather service — BLOCK above) when the
+// page runs from a web server with the service worker (update.test.js); that notice is left out too.
 const OWN_FILE_NOTICE = new RegExp(path.dirname(INDEX).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/\\S* due to access control checks\\.$');
+const BLOCKED_NOTICE = m => / due to access control checks\.$/.test(m) && BLOCK.test(m);
 function watchErrors(p) {
   const errors = [];
-  p.on('pageerror', e => { if (!OWN_FILE_NOTICE.test(e.message)) errors.push(e.message); });
+  p.on('pageerror', e => { if (!OWN_FILE_NOTICE.test(e.message) && !BLOCKED_NOTICE(e.message)) errors.push(e.message); });
   return errors;
 }
 
