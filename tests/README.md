@@ -21,11 +21,12 @@ the team's iPhones, though it is still not iOS itself (no home-screen app, no iO
 | `unit/deductions.test.js` | income tax, National Insurance, health insurance, housing (648.73 until Aug 2026, 999 from Sep), the 25% cap, net pay, saved figures |
 | `ui/salary.test.js` | the salary page's deductions card and settings, dark 375 pt and light 320 pt |
 | `ui/report.test.js` | the work-time report: the admin's "whose report?" list, a teammate's report, the month the AI asked for |
-| `ui/exports.test.js` | Excel and CSV: one row per day, hours as numbers, totals = the salary page, the CSV byte-order mark |
+| `ui/exports.test.js` | Excel and CSV (from ตัวเลข, where xlsx loads): one row per day, hours as numbers, totals = the salary page, the CSV byte-order mark |
 | `ui/checkin.test.js` | the check-in/out buttons and slider: Israel time on a phone in another time zone, double taps, late at 06:05, a tap while loading, yesterday left open |
 | `ui/pages.test.js` | every page for admin and employee in two looks: no page error, sideways scroll, cut-off element or "undefined / NaN" text |
 | `ui/home-header.test.js` | the top of home: the date line says IST in winter and IDT in summer (also on the days the clocks change, and on a phone set to another zone); the live weather sky (iPhone look, dark) — drawn from the weather and the sun, stops on other pages / in the background / when switched off, survives a lost WebGL context, a still frame in battery saver; the still gradient where there is no WebGL |
 | `ui/boot-log.test.js` | the open-time log (v451): each page load keeps when the page arrived, was ready, sign-in answered, the app came on screen and the data arrived; newest first, last 10; kept if the app is left early; listed under Settings → สถานะระบบ → "เวลาเปิดแอพ" in Israel time |
+| `ui/lazy-libs.test.js` | the Excel and chart libraries load when first needed (v452): none at startup; opening ตัวเลข loads xlsx (the Excel button saves at the first tap) and draws its charts; Excel tapped before xlsx is ready asks for one more tap; the team's month dashboard draws its charts |
 | `ui/update.test.js` | the app never reloads itself after a deploy: opened after one it just runs the new version; open while one lands it shows the "มีเวอร์ชันใหม่" banner, and tapping it loads the new version (a local web server with the real service worker) |
 
 Rules for new tests:

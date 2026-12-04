@@ -20,6 +20,7 @@ function records() {
   const b = await launch();
   const { ctx, p, errors } = await openApp(b, { user: ADMIN, employees: [ADMIN], records: records(), storage: { tt_sal_a1_2026_10: '12000' } });
   if (process.env.XLSX_JS) await p.route('**/xlsx@0.18.5/dist/xlsx.full.min.js', r => r.fulfill({ path: process.env.XLSX_JS, contentType: 'application/javascript' }));
+  await p.evaluate(() => showPage('stats', document.querySelector('.nav-btn[data-page="stats"]')));   // v452: xlsx loads when ตัวเลข (its Excel button) opens
   await p.waitForFunction(() => typeof XLSX !== 'undefined', null, { timeout: 30000 });
   await p.evaluate(() => {
     document.getElementById('stat-month').value = '10'; document.getElementById('stat-year').value = '2026';

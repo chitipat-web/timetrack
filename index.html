@@ -23,9 +23,48 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
-<!-- Chart.js - defer is OK since it's only used when navigating to stats page -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+<!-- v452: chart.js and xlsx load when first needed (rudyLib below), not on every open -->
+<script>
+// v452: chart.js (the charts on ตัวเลข and the team's month dashboard) and xlsx (Excel export) are loaded when first
+// needed, not on every open: ~1.1 MB of JavaScript that was about half the script work before the page was ready, and
+// ~10 MB of memory (Chromium at phone speed: 526 → 271 ms; heap 14.4 → 4.8 MB, xlsx ~9 MB of it). xlsx starts loading
+// as soon as ตัวเลข opens, so its Excel button still saves the file straight from the tap; the charts wait for
+// chart.js and then draw. 20 s after an open both files are fetched once (not run) so the service worker keeps a copy
+// and they load at once — also offline.
+window.rudyLib = (function(){
+  'use strict';
+  var SRC = { chart:'https://cdn.jsdelivr.net/npm/chart.js', xlsx:'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' }, P = {};
+  function have(n){ return n === 'chart' ? typeof window.Chart !== 'undefined' : typeof window.XLSX !== 'undefined'; }
+  function load(n){
+    if(!SRC[n]) return Promise.reject(new Error(n));
+    if(have(n)) return Promise.resolve();
+    if(P[n]) return P[n];
+    P[n] = new Promise(function(res, rej){
+      var s = document.createElement('script'); s.src = SRC[n]; s.async = true;
+      s.onload = function(){ if(have(n)) res(); else { P[n] = null; rej(new Error(n)); } };
+      s.onerror = function(){ P[n] = null; try { s.parentNode.removeChild(s); } catch(e){} rej(new Error(n)); };   // a later need tries again
+      document.head.appendChild(s);
+    });
+    return P[n];
+  }
+  try {
+    document.addEventListener('DOMContentLoaded', function(){   // xlsx as soon as ตัวเลข is opened
+      var st = document.getElementById('page-stats'); if(!st || !window.MutationObserver) return;
+      var mo = new MutationObserver(function(){ if(st.classList.contains('active')){ mo.disconnect(); load('xlsx').catch(function(){}); } });
+      mo.observe(st, { attributes:true, attributeFilter:['class'] });
+    });
+    window.addEventListener('load', function(){   // a copy for the service worker, fetched (not run) once the app has settled
+      setTimeout(function(){
+        try {
+          if(!navigator.serviceWorker || !navigator.serviceWorker.controller || (navigator.connection && navigator.connection.saveData)) return;
+          Object.keys(SRC).forEach(function(n){ fetch(SRC[n]).catch(function(){}); });
+        } catch(e){}
+      }, 20000);
+    });
+  } catch(e){}
+  return load;
+})();
+</script>
 <style>
 /* RUDY — Liquid Glass / iOS 26 Redesign */
 
@@ -7137,11 +7176,16 @@ function toggleHoliday(dateStr){
 }
 
 // ========== STATS ==========
-let _statsChartJob=null, _statsChartWait=false;
+let _statsChartJob=null, _statsChartWait=false, _statsChartPend=null;
 function _drawStatsCharts(){
   const job=_statsChartJob; _statsChartJob=null;
   try{
-    if(!job || typeof Chart==='undefined') return;
+    if(!job) return;
+    if(typeof Chart==='undefined'){   // v452: chart.js loads on first use — the latest job is drawn once it is here
+      _statsChartPend=job;
+      if(typeof rudyLib==='function') rudyLib('chart').then(()=>{ const j=_statsChartPend; _statsChartPend=null; if(j && !_statsChartJob){ _statsChartJob=j; _drawStatsCharts(); } }, ()=>{});
+      return;
+    }
     const pg=document.getElementById('page-stats');
     if(!pg || !(pg.classList.contains('active') || pg.classList.contains('sw-peek') || pg.classList.contains('sw-warm'))) return;   // closed meanwhile: drawn when it is opened (v385: or while a swipe shows it · v408: or while it is built ahead)
     if(chartH){ chartH.destroy(); chartH=null; }
@@ -7221,7 +7265,8 @@ function renderStats(){
   }
   // v241: Chart.js comes from CDN — on a cold start / cleared cache it may not
   // have loaded yet; without this guard renderStats throws and the page dies.
-  if(typeof Chart !== 'undefined'){
+  // v452: it is loaded when first needed, so the job is always queued — _drawStatsCharts waits for it.
+  {
   // v377: the two charts are drawn one frame after the page itself. Building them was the long
   // pause when opening this page (the rest of the page waited for them); now the page appears
   // first and the bars grow in right after, as before. They are also not built at all while this
@@ -7415,6 +7460,10 @@ function renderDashboard() {
 
   // Draw charts
   setTimeout(() => {
+    if(typeof Chart === 'undefined'){   // v452: chart.js loads on first use — drawn again once it is here (the hours chart below had no guard)
+      if(typeof rudyLib === 'function') rudyLib('chart').then(() => { if(document.getElementById('dash-chart-attend')) renderDashboard(); }, () => {});
+      return;
+    }
     const cfg = {
       responsive:true,
       plugins:{legend:{display:false}},
@@ -8096,8 +8145,9 @@ function _exportDays(month,year){
 }
 function _exportSum(rows,k){ return rows.reduce((s,r)=>s+r[k],0); }   // minutes
 function exportXLSX(){
-  if(typeof XLSX === 'undefined'){
-    showToast('กำลังโหลด library กรุณาลองอีกครั้ง','warning');
+  if(typeof XLSX === 'undefined'){   // v452: loaded when ตัวเลข opens; a tap before then starts it and asks for one more tap
+    try { if(typeof rudyLib === 'function') rudyLib('xlsx').then(() => showToast('พร้อมแล้ว — แตะ Excel อีกครั้ง','success'), () => showToast('โหลดตัวทำไฟล์ Excel ไม่ได้ — ต่อเน็ตแล้วลองใหม่','error')); } catch(e){}
+    showToast('กำลังเตรียม Excel… อีกสักครู่','warning');
     return;
   }
   const month=parseInt(document.getElementById('stat-month').value);
@@ -11521,7 +11571,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v451';
+const APP_VERSION = 'v452';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
