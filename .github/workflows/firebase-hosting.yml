@@ -3,6 +3,9 @@ name: Firebase Hosting (rudyhr.web.app)
 # Publishes the app to Firebase Hosting next to GitHub Pages, so it also lives at
 # https://rudyhr.web.app (site id in firebase.json; "rudy" is taken). Same files, same Firebase data;
 # GitHub Pages keeps serving the old link.
+# What it publishes is _site/, built by scripts/build-site.js: the same files, with index.html made smaller (comments
+# and spare spaces out of its scripts and styles — nothing renamed or dropped). The repository's index.html stays the
+# readable source.
 # Runs on every push to main that touches the web files or this setup, or by
 # hand (Actions → Run workflow). The site is created on the first run if it
 # doesn't exist yet.
@@ -22,6 +25,8 @@ on:
       - '*.html'
       - 'sfx/**'
       - 'firebase.json'
+      - 'scripts/build-site.js'
+      - 'scripts/lib/html-blocks.js'
       - '.github/workflows/firebase-hosting.yml'
   workflow_dispatch:
 
@@ -61,15 +66,10 @@ jobs:
             npx --yes "$FIREBASE_CLI" hosting:sites:create "$SITE" --project "$PROJECT" --non-interactive
           fi
 
-      - name: Collect web files
+      - name: Build the site (_site — index.html made smaller)
         run: |
-          mkdir -p _site
-          cp index.html sw.js version.json manifest.json splash.mp4 _site/
-          cp icon-*.png _site/
-          if [ -d sfx ]; then cp -r sfx _site/; fi   # v414: the app's sounds
-          for f in privacy.html cache-clear.html force-resubscribe.html; do
-            if [ -f "$f" ]; then cp "$f" _site/; fi
-          done
+          npm install --prefix "$RUNNER_TEMP/eb" --no-save --no-package-lock --no-audit --no-fund esbuild@0.24.2
+          NODE_PATH="$RUNNER_TEMP/eb/node_modules" node scripts/build-site.js
           ls -la _site
 
       - name: Deploy

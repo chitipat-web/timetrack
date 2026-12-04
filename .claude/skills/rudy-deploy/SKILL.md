@@ -62,7 +62,7 @@ Before claiming a deploy is done, walk through every item:
 5. **Edit `version.json`** — bump `version` to the new number.
 6. **Verify the bypass list is still first in the fetch handler.** Service worker fetch handler must check the bypass list (`generativelanguage`, `firebaseinstallations`, `fcm`, `web.push.apple.com`, `identitytoolkit`, `securetoken`) **before** the method check. Reordering this breaks iOS Safari. If the deploy touches `sw.js` at all, double-check this hasn't moved.
 7. **Stage all three files together.** A single commit, three files. Not three commits.
-8. **Push to `main`.** GitHub Pages auto-deploys from there.
+8. **Push to `main`.** The hosts deploy from there: GitHub Actions builds `_site/` with `scripts/build-site.js` (the same files, `index.html` minified — comments and spare spaces out, nothing renamed) and publishes it to Firebase Hosting (rudyhr.web.app) and, once its Pages source is "GitHub Actions", to GitHub Pages. Edit `index.html` in the repo as always; never edit or commit `_site/`. A served `index.html` is therefore not byte-identical to the repo's — compare it with `_site/index.html` built from the same commit.
 9. **Confirm with the user** what version was shipped and that all three files were included.
 
 ## Verification before declaring "done"

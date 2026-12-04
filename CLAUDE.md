@@ -51,6 +51,8 @@ RUDY คือแอปพลิเคชัน HR และระบบลง�
 
 หากเลขไม่ตรงกันแม้จุดเดียว ระบบ auto-update (version.json polling) จะทำงานผิดพลาด
 
+ไฟล์ที่ขึ้นเว็บถูกย่อตอน deploy: GitHub Actions รัน `scripts/build-site.js` สร้าง `_site/` (`index.html` ตัดคอมเมนต์และช่องว่าง ไม่เปลี่ยนชื่ออะไร) — แก้ที่ `index.html` ใน repo เหมือนเดิม ห้ามแก้หรือ commit `_site/`
+
 ### 3.2 ไฟล์ที่ต้องส่งมอบ
 
 ทุกครั้งที่แก้ ต้อง commit ครบทั้ง 3 ไฟล์เสมอ: `index.html` + `sw.js` + `version.json` — ไม่ใช่แค่ไฟล์ที่แก้

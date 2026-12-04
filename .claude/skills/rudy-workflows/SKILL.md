@@ -108,6 +108,7 @@ Run this before assuming the app code is broken:
 | `monthly-backup.js`       | Full RTDB backup (gzip JSON) emailed to admin(s) on the 1st | `monthly-backup.yml` (cron `15 3 1 * *` + manual) |
 | `test-email.js`            | Manual email smoke test                          | `test-email.yml`            |
 | `test-push.js`             | Manual push smoke test                           | `test-push.yml`             |
+| `build-site.js`            | Builds `_site/` — the web files, `index.html` minified (esbuild@0.24.2, names kept) — for the hosts | `firebase-hosting.yml`, `pages.yml`, `tests.yml` (UI tests on the build) |
 | `typecheck.js`             | Type check of index.html's JavaScript (TypeScript 6.0.3, check only — nothing built): the `// @ts-region-start/end <name>` parts, strict; errors as annotations on their index.html line; no secrets | `typecheck.yml` (push touching index.html / the checker, + manual) |
 | `typecheck-globals.d.ts`   | Types for the type check: CDN libraries (firebase, XLSX, Chart, THREE) + RudyRecord / RudyUser / PayCfg / DedCfg | *(read by typecheck.js)* |
 | `check-version.js`         | Fails if the version differs anywhere (sw.js cache names / version / comments / [SW vN] logs, version.json, index.html APP_VERSION) — CLAUDE.md §3.1; annotations on the wrong lines; no secrets | `check-version.yml` (push touching index.html / sw.js / version.json, + manual) |

@@ -6,7 +6,8 @@ name: 🧪 Tests (pay · deductions · salary · report · exports · check-in/o
 # worker). Twice, side by side: in Chromium, and in WebKit — Safari's engine, the closest a Linux
 # machine gets to the team's iPhones (not iOS itself). Firebase, the AI and the weather service are never reached
 # (blocked in every test). Runs on every push that touches the app or the tests, and by hand (Actions → Run workflow).
-# No secrets.
+# Then the UI tests run again on _site/index.html — the smaller copy scripts/build-site.js makes and the web hosts
+# serve — so what reaches the phones is what was tested. No secrets.
 
 on:
   push:
@@ -16,6 +17,8 @@ on:
       - 'version.json'
       - 'tests/**'
       - 'scripts/run-tests.js'
+      - 'scripts/build-site.js'
+      - 'scripts/lib/html-blocks.js'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
 
@@ -65,3 +68,13 @@ jobs:
           TZ: Asia/Jerusalem
           RUDY_BROWSER: ${{ matrix.browser }}
         run: node run-tests.js
+
+      - name: UI tests on the built site (${{ matrix.browser }}) — _site/index.html, as the web hosts serve it
+        working-directory: scripts
+        env:
+          TZ: Asia/Jerusalem
+          RUDY_BROWSER: ${{ matrix.browser }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/eb" --no-save --no-package-lock --no-audit --no-fund esbuild@0.24.2
+          NODE_PATH="$RUNNER_TEMP/eb/node_modules" node build-site.js
+          RUDY_INDEX="$GITHUB_WORKSPACE/_site/index.html" NODE_PATH="$RUNNER_TEMP/pw/node_modules" node run-tests.js tests/ui

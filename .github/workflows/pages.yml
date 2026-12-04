@@ -1,0 +1,84 @@
+name: GitHub Pages (chitipat-web.github.io/timetrack)
+
+# Publishes the app to GitHub Pages the same way Firebase Hosting gets it: _site/, built by scripts/build-site.js — the
+# web files, with index.html made smaller (comments and spare spaces out of its scripts and styles; nothing renamed or
+# dropped). The repository's index.html stays the readable source.
+#
+# GitHub Pages takes this only when the repository's Pages source is "GitHub Actions" (Settings → Pages → Build and
+# deployment → Source) — a setting only the owner can change. Until then the build runs, the deploy is skipped with a
+# notice, and Pages keeps publishing the branch itself, as before. Runs on every push to main that touches the web
+# files or this setup, or by hand (Actions → Run workflow). No secrets: the built-in token, Pages permissions only.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'sw.js'
+      - 'version.json'
+      - 'manifest.json'
+      - 'splash.mp4'
+      - '*.png'
+      - '*.html'
+      - 'sfx/**'
+      - 'scripts/build-site.js'
+      - 'scripts/lib/html-blocks.js'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.source.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the site (_site — index.html made smaller)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/eb" --no-save --no-package-lock --no-audit --no-fund esbuild@0.24.2
+          NODE_PATH="$RUNNER_TEMP/eb/node_modules" node scripts/build-site.js
+
+      - name: Does Pages take it from here?
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t="$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || echo unknown)"
+          echo "Pages build type: $t"
+          if [ "$t" = workflow ]; then
+            echo "ready=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages still publishes the branch itself (build type: $t), so the smaller build is not deployed there. To switch: Settings → Pages → Build and deployment → Source: GitHub Actions — then run this workflow (Actions → Run workflow)."
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.source.outputs.ready == '1'
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

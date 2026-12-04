@@ -9,7 +9,10 @@ cd scripts && node run-tests.js salary     # only files whose name contains "sal
 
 The UI tests need [Playwright](https://playwright.dev) (`npm install playwright@1.63.0` somewhere on `NODE_PATH`, then
 `npx playwright install chromium`), or `PW_CHROMIUM=/path/to/chromium` to use a Chromium you already have.
-`RUDY_INDEX=/path/to/copy.html` runs them against another copy of index.html.
+`RUDY_INDEX=/path/to/copy.html` runs them against another copy of index.html. GitHub also runs the UI tests on the built
+site — `_site/index.html`, the smaller copy the web hosts serve (`NODE_PATH=…/node_modules node scripts/build-site.js`
+with esbuild@0.24.2, then `RUDY_INDEX=$PWD/_site/index.html node scripts/run-tests.js tests/ui`); the unit tests read the
+pay code from the readable index.html.
 
 `RUDY_BROWSER=webkit` runs the UI tests in WebKit — Safari's engine (`npx playwright install webkit` first). GitHub runs
 the whole suite twice on every push, once in Chromium and once in WebKit: WebKit is the closest a Linux machine gets to

@@ -7,7 +7,8 @@
 
 - RUDY คือแอพลงเวลาทำงาน (PWA ไฟล์เดียว) ทีม 3 คน ใช้ iPhone Safari ติดตั้งเป็นแอพบนหน้าจอโฮม เวลาอิสราเอล
 - ไฟล์หลัก: `index.html` (~1.8 MB), `sw.js`, `version.json` — push เข้า `main` แล้วขึ้นเว็บอัตโนมัติ
-  (GitHub Pages และ Firebase Hosting)
+  (GitHub Pages และ Firebase Hosting) เว็บเสิร์ฟสำเนาที่ย่อแล้ว (`_site/` จาก `scripts/build-site.js`) —
+  แก้ `index.html` ใน repo เท่านั้น ห้ามแก้หรือ commit `_site/`
 - ความถูกต้องสำคัญกว่าความเร็ว ไม่แน่ใจให้ถามเจ้าของ อย่าเดา
 
 ## กฎ
