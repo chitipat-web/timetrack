@@ -2169,7 +2169,6 @@ body.dark .sal-rate{ color:var(--sys-green); }
 
 /* Number animations */
 .num-flash{ transition:color 0.3s; }
-@keyframes numPulse{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.1); color:var(--sys-blue); } }
 .num-reactive{ transition:color 0.2s, transform 0.2s; }
 
 /* Table */
@@ -2527,12 +2526,6 @@ body.dark .aaa-blob.b4{ opacity:0.22; }
   position:absolute; inset:0;
   pointer-events:none;
 }
-@keyframes aaaApFloat{
-  0%{ transform:translate(var(--sx), 110vh); opacity:0; }
-  10%{ opacity:1; }
-  90%{ opacity:1; }
-  100%{ transform:translate(var(--ex), -10vh); opacity:0; }
-}
 
 /* Ensure main content stays above bg — but DON'T override .nav (it needs position:fixed bottom) */
 body > main, body > .topbar, body > .top-bar, body > .pages, body > .page,
@@ -2542,26 +2535,8 @@ body > main, body > .topbar, body > .top-bar, body > .pages, body > .page,
 /* .nav keeps its own position:fixed bottom:14px from earlier — just bump z-index above bg */
 .nav { z-index:40 !important; }
 
-/* ===== AAA MASCOT ORB (in hero) ===== */
-@keyframes aaaMascotPulse{
-  0%,100%{ transform:scale(1) translateY(0); }
-  50%{ transform:scale(1.08) translateY(-4px);
-    box-shadow:0 0 36px rgba(94,200,250,1), 0 0 60px rgba(191,90,242,0.8), inset 0 -8px 16px rgba(0,0,0,0.15), inset 0 3px 10px rgba(255,255,255,0.6); }
-}
-@keyframes aaaEyeBlink{
-  0%, 90%, 100%{ transform:scaleY(1); }
-  95%{ transform:scaleY(0.1); }
-}
 
-@keyframes aaaOrbit1{ from{ transform:rotate(0deg) translateX(40px) rotate(0deg); } to{ transform:rotate(360deg) translateX(40px) rotate(-360deg); } }
-@keyframes aaaOrbit2{ from{ transform:rotate(120deg) translateX(46px) rotate(-120deg); } to{ transform:rotate(480deg) translateX(46px) rotate(-480deg); } }
-@keyframes aaaOrbit3{ from{ transform:rotate(240deg) translateX(52px) rotate(-240deg); } to{ transform:rotate(600deg) translateX(52px) rotate(-600deg); } }
 
-@keyframes aaaBubbleUp{
-  0%{ transform:translateY(0) scale(0); opacity:0; }
-  20%{ transform:translateY(-8px) scale(1); opacity:1; }
-  100%{ transform:translateY(-32px) scale(0.5); opacity:0; }
-}
 
 /* v229 Liquid Glass restore — AAA EPIC pulsing glow behind the buttons.
    blur set once, never animated (WebKit jitter rule); opacity animates. */
@@ -2763,8 +2738,6 @@ body:not(.dark) .ha-week-delta{ color:#1F9D40; }
 .ha-week-period{ text-align:right; font-size:10px; color:var(--ink-3); font-weight:600; letter-spacing:0.04em; text-transform:uppercase; }
 .ha-week-period strong{ display:block; font-family:var(--font-display); font-size:14px; color:var(--ink); font-weight:700; margin-top:1px; letter-spacing:0; text-transform:none; }
 .ha-bars{ display:flex; gap:6px; align-items:flex-end; height:72px; }
-@keyframes haBarGrow{ from{ height:0; } }
-@keyframes haTodayPulse{ 0%,100%{box-shadow:0 -2px 10px rgba(191,90,242,0.6);} 50%{box-shadow:0 -2px 18px rgba(191,90,242,1);} }
 
 </style>
 
@@ -10696,7 +10669,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v461';
+const APP_VERSION = 'v462';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
