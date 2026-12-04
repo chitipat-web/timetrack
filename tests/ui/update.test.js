@@ -5,6 +5,8 @@
 //     update check finds the new worker: the worker takes over, and nothing else happens — one page load.
 //  B: the app is open while the next deploy lands — no reload; the "มีเวอร์ชันใหม่" banner instead, and tapping it
 //     loads the new version.
+//  C (v453): a weak signal — the page takes 8 s to come: the worker opens the saved page after its 3 s wait instead
+//     of a long blank screen, and the slow answer, when it arrives, refreshes the saved page for the next open.
 // (Before v444 the app reloaded itself in both — in A for nothing, as it already ran the new version.)
 // WebKit (Safari's engine) may keep a new worker waiting while the app is open — then nothing takes over and nothing
 // can reload; the banner comes from the app's version.json check (every 5 min, and when the app comes back to the
@@ -23,12 +25,13 @@ function bump(files, from, to) {   // what a push to main does to these files: e
   for (const f of files) { const p = path.join(SITE, f); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(re, to)); }
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
+const SLOW = { page: 0 };   // C: ms the server waits before answering the page (a weak signal)
 const server = http.createServer((req, res) => {
   const f = path.join(SITE, decodeURIComponent(req.url.split('?')[0]).replace(/^\/$/, '/index.html'));
   fs.readFile(f, (err, data) => {
     if (err || !f.startsWith(SITE)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
+    const send = () => { try { res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); res.end(data); } catch (_) {} };
+    if (SLOW.page && f.endsWith('index.html')) setTimeout(send, SLOW.page); else send();
   });
 });
 
@@ -107,6 +110,24 @@ let b;
     for (const t0 = Date.now(); (await s.versions()).length < 2 && Date.now() - t0 < 20000;) await new Promise(r => setTimeout(r, 300));
     v = await s.versions();
     ok(v.length === 2 && v[1] === vB, `tapping it loads ${vB} (${JSON.stringify(v)})`);
+  }
+
+  section('C: a weak signal — the page takes 8 s to come');
+  if (!(await workerVersion(s.p))) console.log('  · no service worker in control here — skipped');
+  else {
+    const vC = next(vB);
+    bump(['index.html', 'version.json'], vB, vC);   // a newer page, slow to come
+    SLOW.page = 8000;
+    let t0 = Date.now();
+    await s.p.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    let took = Date.now() - t0, run = await s.p.evaluate(() => APP_VERSION);
+    ok(took < 6000 && run === vB, `the saved page (${run}) opens in ${(took / 1000).toFixed(1)} s, not after the 8 s wait`);
+    await s.p.waitForTimeout(7000);                 // meanwhile the slow answer arrives and refreshes the saved page
+    t0 = Date.now();
+    await s.p.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    took = Date.now() - t0; run = await s.p.evaluate(() => APP_VERSION);
+    ok(took < 6000 && run === vC, `the next open (still slow) gets ${run} in ${(took / 1000).toFixed(1)} s — the saved page was refreshed meanwhile`);
+    SLOW.page = 0;
   }
   ok(!s.errors.length, 'no page errors ' + JSON.stringify(s.errors.slice(0, 3)));
 })().catch(crash).finally(async () => {
