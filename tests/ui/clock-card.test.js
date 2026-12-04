@@ -1,6 +1,7 @@
-// The home clock card and the pull-to-refresh note (v454 → v455). In the glass + sky look the card's texts are larger —
+// The home clock card and the pull-to-refresh note (v454 → v456). In the glass + sky look the card's texts are larger —
 // the date under the clock 14px (an older !important rule had kept it at 11px after v454 asked for 14px); in the iPhone
-// look that date stays hidden. A pull-to-refresh shows one "รีเฟรชแล้ว ✓" note at the top of the screen, never over the
+// look that date stays hidden. In dark mode the card is glass — the sky shows through it (v456: v454 had made it a solid
+// navy; the owner chose the clear glass back). A pull-to-refresh shows one "รีเฟรชแล้ว ✓" note at the top of the screen, never over the
 // check-in slider (the shared toast sits just above the tab bar), even though three pull-to-refresh handlers run, and
 // the note goes about 1.8 s after the last of them.
 'use strict';
@@ -8,6 +9,13 @@ const { ok, section, finish, crash, launch, openApp, BROWSER, WORKER } = require
 
 const AT = '2026-12-04T06:22:00+02:00';
 const GLASS = { tt_ui: 'glass', rudy_ios: '0', tt_sky: '1', tt_clock_face: 'analog' };
+// The card's own background: how opaque it is at most (its colour and any gradient in it) and its backdrop blur.
+const glass = p => p.evaluate(() => {
+  const cs = getComputedStyle(document.querySelector('#page-home #clock-hero'));
+  const alphas = (cs.backgroundColor + ' ' + cs.backgroundImage).match(/rgba?\([^)]*\)/g) || [];
+  const most = Math.max(0, ...alphas.map(c => { const v = c.match(/[\d.]+/g).map(Number); return c.startsWith('rgba') ? v[3] : 1; }));
+  return { most, blur: cs.backdropFilter || cs.webkitBackdropFilter || '', color: cs.backgroundColor, image: cs.backgroundImage.slice(0, 90) };
+});
 const card = p => p.evaluate(() => {
   const g = s => { const e = document.querySelector('#page-home #clock-hero ' + s); if (!e) return null; const cs = getComputedStyle(e), r = e.getBoundingClientRect();
     return { fs: cs.fontSize, fw: cs.fontWeight, shown: r.height > 0, over: e.scrollWidth > e.clientWidth + 1 || r.right > innerWidth }; };
@@ -49,7 +57,17 @@ let b;
     const f = await card(p);
     ok(f.date && f.date.shown && f.date.fs === '14px' && !f.date.over && !f.wide, `glass + sky, ${w} wide: the date under the clock is 14px, on one line ${JSON.stringify(f.date)}`);
     ok(f.loc.fs === '14px' && +f.loc.fw >= 600 && f.slide.fs === '16px' && !f.loc.over, `the place line 14px bold, the slider label 16px ${JSON.stringify([f.loc, f.slide])}`);
+    if (w === 390) {
+      const g = await glass(p);
+      ok(g.most <= 0.5 && /blur\(/.test(g.blur), `glass + sky, dark: the card is glass — the sky shows through (at most ${g.most} opaque, ${g.blur}) ${JSON.stringify(g)}`);
+    }
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+    await ctx.close();
+  }
+  {
+    const { ctx, p } = await openApp(b, { user: WORKER, time: AT, storage: Object.assign({}, GLASS, { tt_sky: '0' }), settle: 2500 });   // the glass look, no sky
+    const g = await glass(p);
+    ok(g.most <= 0.5 && /blur\(/.test(g.blur), `the glass look (no sky), dark: the card is glass too ${JSON.stringify(g)}`);
     await ctx.close();
   }
   {

@@ -11583,7 +11583,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v455';
+const APP_VERSION = 'v456';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -27993,9 +27993,9 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
 #page-home #clock-hero .hq-face-btn { flex-shrink:0; }
 #page-home #clock-hero #slide-label { font-size:16px; font-weight:700; }
 body:not(.corp) #page-home #clock-hero :is(.hq-clock-loc, .clock-date, #place-hint) { color:#243653; }
-body.dark:not(.corp) #page-home #clock-hero {
-  background:linear-gradient(155deg, rgba(32,45,73,.95), rgba(21,32,55,.92)) !important;
-}
+/* v456: the card is glass again — the owner's choice ("C", the clear glass from before v454). v454 had painted it a
+   solid navy here (95% opaque, !important), which hid the sky behind it; the look's own glass applies again (sky:
+   --sky-card + blur; glass look: --g-card + blur). The larger text above stays. */
 body.dark:not(.corp) #page-home #clock-hero :is(.hq-clock-loc, .clock-date, #place-hint, #slide-label) {
   color:#f2f6ff;
 }
