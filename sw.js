@@ -1,12 +1,12 @@
 // =============================================================
-// RUDY · Service Worker v457
-// Cache: rudy-static-v457, firebase-v457
-// Build: 2026-12-04 · v457 — the 3D icons on the สวน / โรงแพ็ค buttons: an empty bake (as on the owner's iPhone) is no longer used — the flat icons stay
+// RUDY · Service Worker v458
+// Cache: rudy-static-v458, firebase-v458
+// Build: 2026-12-04 · v458 — the clock face is kept with the account — clearing the phone's cache no longer brings back the digital face
 // =============================================================
 
-const STATIC_CACHE  = 'rudy-static-v457';
-const FIREBASE_CACHE = 'firebase-v457';
-const RUNTIME_CACHE = 'rudy-runtime-v457';
+const STATIC_CACHE  = 'rudy-static-v458';
+const FIREBASE_CACHE = 'firebase-v458';
+const RUNTIME_CACHE = 'rudy-runtime-v458';
 const NAV_WAIT_MS = 3000;   // v453: how long an open waits for the network before using the saved page (see STEP 4)
 
 // Files to precache (small static assets only — NEVER cache index.html aggressively)
@@ -65,14 +65,14 @@ function shouldBypass(url) {
 // INSTALL — Precache static assets, skipWaiting immediately
 // =============================================================
 self.addEventListener('install', (event) => {
-  console.log('[SW v457] Installing...');
+  console.log('[SW v458] Installing...');
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => {
         return cache.addAll(PRECACHE_URLS).catch(err => {
-          console.warn('[SW v457] Precache partial fail (ok):', err);
+          console.warn('[SW v458] Precache partial fail (ok):', err);
         }).then(() => cache.addAll(SFX_URLS).catch(err => {
-          console.warn('[SW v457] Sound precache failed (ok):', err);
+          console.warn('[SW v458] Sound precache failed (ok):', err);
         }));
       })
       .then(() => self.skipWaiting())
@@ -83,7 +83,7 @@ self.addEventListener('install', (event) => {
 // ACTIVATE — Clear old caches, claim clients
 // =============================================================
 self.addEventListener('activate', (event) => {
-  console.log('[SW v457] Activating...');
+  console.log('[SW v458] Activating...');
   event.waitUntil(
     Promise.all([
       caches.keys().then((names) => {
@@ -92,7 +92,7 @@ self.addEventListener('activate', (event) => {
             // v429: keep the baked 3D icons across updates — the page checks their signature (bake code) and re-bakes only when it changed
             .filter((name) => name !== STATIC_CACHE && name !== FIREBASE_CACHE && name !== RUNTIME_CACHE && name !== 'rudy-icons')
             .map((name) => {
-              console.log('[SW v457] Deleting old cache:', name);
+              console.log('[SW v458] Deleting old cache:', name);
               return caches.delete(name);
             })
         );
@@ -263,7 +263,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (event.data.type === 'GET_VERSION') {
-    if (event.ports[0]) event.ports[0].postMessage({ version: 'v457' });
+    if (event.ports[0]) event.ports[0].postMessage({ version: 'v458' });
     return;
   }
 });
@@ -286,7 +286,7 @@ self.addEventListener('push', (event) => {
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (e) {
-    console.warn('[SW v457] Push parse fail:', e);
+    console.warn('[SW v458] Push parse fail:', e);
   }
 });
 
@@ -306,4 +306,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-console.log('[SW v457] Loaded — AI quota-friendly retry');
+console.log('[SW v458] Loaded — AI quota-friendly retry');

@@ -5014,7 +5014,8 @@ function saveOTStart(){localStorage.setItem('tt_ot_start',document.getElementByI
 const PERSONAL_KEY_PREFIXES = [
   'tt_dark','tt_notif_','tt_notes_','tt_sal_','tt_user_',
   'tt_late_','tt_early_','tt_monthly_','tt_remind_','tt_ann_read','tt_photo_',
-  'tt_absent_'   // v430: why a working day was missed — one map per person (see the absence module)
+  'tt_absent_',  // v430: why a working day was missed — one map per person (see the absence module)
+  'tt_clock_face'   // v458: the clock face (digital / analog) — kept with the account, so it survives clearing the phone's cache
 ];
 // Shared keys (admin sets, everyone sees)
 const SHARED_KEY_PREFIXES = [
@@ -5206,6 +5207,8 @@ window.addEventListener('cloudKeyChanged', e => {
       else document.body.classList.remove('dark');
       const btn = document.getElementById('dark-btn');
       if(btn) btn.textContent = isDark ? '☀️' : '🌙';
+    } else if(key === 'tt_clock_face'){
+      if(typeof window.hqFaceApply === 'function') window.hqFaceApply();   // v458: the face chosen on this account
     } else if(key.startsWith('tt_notif_')){
       if(typeof initPushSettings === 'function') initPushSettings();
     } else if(key === 'tt_editlog'){
@@ -11583,7 +11586,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v457';
+const APP_VERSION = 'v458';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -19487,7 +19490,8 @@ body.sky .lg-canvas{ display:none !important; }
   'use strict';
   function $(id){ return document.getElementById(id); }
 
-  // ── clock face: digital (default) ⇄ analog, remembered per device ──
+  // ── clock face: digital (default) ⇄ analog, remembered per device (v458: and with the account — tt_clock_face is
+  // one of the personal keys the cloud sync keeps in userdata/{uid}; a value arriving from there calls hqFaceApply) ──
   function faceApply(){
     try {
       var h = $('clock-hero'); if(!h) return;
@@ -19495,6 +19499,7 @@ body.sky .lg-canvas{ display:none !important; }
       h.classList.toggle('hq-face-analog', f === 'analog');
     } catch(e){}
   }
+  window.hqFaceApply = faceApply;
   window.hqToggleFace = function(){
     try {
       var cur = localStorage.getItem('tt_clock_face') === 'analog' ? 'analog' : 'digital';

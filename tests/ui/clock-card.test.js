@@ -1,7 +1,8 @@
 // The home clock card and the pull-to-refresh note (v454 → v456). In the glass + sky look the card's texts are larger —
 // the date under the clock 14px (an older !important rule had kept it at 11px after v454 asked for 14px); in the iPhone
 // look that date stays hidden. In dark mode the card is glass — the sky shows through it (v456: v454 had made it a solid
-// navy; the owner chose the clear glass back). A pull-to-refresh shows one "รีเฟรชแล้ว ✓" note at the top of the screen, never over the
+// navy; the owner chose the clear glass back). The chosen clock face is kept with the account (v458), so clearing the
+// phone's cache no longer brings back the digital face. A pull-to-refresh shows one "รีเฟรชแล้ว ✓" note at the top of the screen, never over the
 // check-in slider (the shared toast sits just above the tab bar), even though three pull-to-refresh handlers run, and
 // the note goes about 1.8 s after the last of them.
 'use strict';
@@ -74,6 +75,23 @@ let b;
     const { ctx, p } = await openApp(b, { user: WORKER, time: AT, settle: 2500 });   // the iPhone look
     const f = await card(p);
     ok(f.date && !f.date.shown, 'the iPhone look: the date under the clock stays hidden, as before');
+    await ctx.close();
+  }
+
+  section('the clock face, kept with the account (v458)');
+  {
+    const { ctx, p, errors } = await openApp(b, { user: WORKER, time: AT, storage: Object.assign({}, GLASS, { tt_clock_face: 'digital' }), settle: 2500 });
+    const face = () => p.evaluate(() => document.getElementById('clock-hero').classList.contains('hq-face-analog') ? 'analog' : 'digital');
+    const path = await p.evaluate(() => _isPersonalKey('tt_clock_face') ? _firebasePath('tt_clock_face') : null);
+    ok(path === `userdata/${WORKER.id}/tt_clock_face`, `a chosen face is saved with the account, at ${path}`);
+    await p.evaluate(() => _applyRemoteToLocal('tt_clock_face', 'analog'));   // what the cloud sync does when it arrives
+    const a = await face();
+    await p.evaluate(() => _applyRemoteToLocal('tt_clock_face', 'digital'));
+    const d = await face();
+    ok(a === 'analog' && d === 'digital', `the face kept with the account comes back on its own — after clearing the cache, on a new phone (${a}, then ${d})`);
+    await p.evaluate(() => hqToggleFace());
+    ok(await face() === 'analog' && await p.evaluate(() => localStorage.getItem('tt_clock_face')) === 'analog', 'สลับหน้าปัด still switches it');
+    ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }
 
