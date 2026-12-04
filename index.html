@@ -5800,18 +5800,6 @@ function calcStreak(empId){
   return {current, best};
 }
 
-function renderStreakCard(empId){
-  const {current, best} = calcStreak(empId);
-  if(current === 0 && best === 0) return ''; // skip if no data
-  return `<div class="streak-card">
-    <div class="streak-flame">🔥</div>
-    <div class="streak-info">
-      <div class="streak-num">${current} วัน</div>
-      <div class="streak-lbl">มาทำงานต่อเนื่อง</div>
-      ${best > current ? `<div class="streak-best">📈 สูงสุด ${best} วัน</div>` : ''}
-    </div>
-  </div>`;
-}
 
 // ========== PUNCTUALITY SCORE ==========
 function calcPunctuality(empId, year, month){
@@ -5834,82 +5822,7 @@ function calcPunctuality(empId, year, month){
   return {score, total, late};
 }
 
-function renderPunctualityCard(empId){
-  const {score, total, late} = calcPunctuality(empId);
-  if(total === 0) return '';
-  const radius = 36;
-  const circ = 2 * Math.PI * radius;
-  const offset = circ - (score / 100) * circ;
-  // Gradient color stops: bright start → solid color → darker end
-  const colorPair = score >= 90 ? ['#5BFFB5', '#1F9D40']
-                  : score >= 75 ? ['#5AC8FA', '#0A84FF']
-                  : score >= 60 ? ['#FFE45A', '#FF9F0A']
-                                : ['#FF6B7A', '#FF453A'];
-  const gradId = 'punctGrad_'+Math.random().toString(36).slice(2,8);
-  const color = colorPair[1];
-  return `<div class="punct-card">
-    <div class="punct-label">⏱ คะแนนตรงเวลา</div>
-    <div class="punct-ring">
-      <svg viewBox="0 0 90 90" width="100%" height="100%" style="transform:rotate(-90deg)">
-        <defs>
-          <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="${colorPair[0]}"/>
-            <stop offset="100%" stop-color="${colorPair[1]}"/>
-          </linearGradient>
-        </defs>
-        <circle class="punct-ring-bg" cx="45" cy="45" r="${radius}"/>
-        <circle class="punct-ring-fg" cx="45" cy="45" r="${radius}" stroke="url(#${gradId})"
-          stroke-dasharray="${circ}"
-          style="stroke-dashoffset:${circ};filter:drop-shadow(0 0 8px ${color}aa) drop-shadow(0 0 16px ${color}55);transition:stroke-dashoffset 1.4s cubic-bezier(0.34,1.2,0.4,1)"
-          data-target-offset="${offset}"/>
-      </svg>
-      <div class="punct-ring-text" style="color:${color}">${score}</div>
-    </div>
-    <div style="font-size:11px;color:var(--text2)">ตรงเวลา ${total - late}/${total} ครั้ง</div>
-  </div>`;
-}
 
-// ========== HEATMAP ==========
-function renderHeatmap(empId){
-  if(!empId) return '';
-  // Build 24h × 7days grid based on check-in times
-  const grid = Array.from({length:24}, () => Array(7).fill(0));
-  records.filter(r => r.empId===empId && r.checkIn).forEach(r => {
-    const d = new Date(r.date);
-    const dow = d.getDay();
-    const [h] = r.checkIn.split(':').map(Number);
-    grid[h][dow]++;
-  });
-  // Find max for normalization
-  let max = 0;
-  grid.forEach(row => row.forEach(v => { if(v>max) max=v; }));
-  if(max === 0) return '';
-
-  const days = ['อา','จ','อ','พ','พฤ','ศ','ส'];
-  // Show only hours 4-22 (work hours)
-  let html = `<div class="heatmap-wrap">
-    <div class="section-title">🔥 ช่วงเวลาเข้างาน</div>
-    <div class="heatmap-grid">
-      <div></div>${days.map(d => `<div class="heatmap-day-label">${d}</div>`).join('')}`;
-  for(let h=4; h<=22; h++){
-    if(h % 3 !== 0 && h !== 4 && h !== 22) {
-      html += `<div></div>`;
-    } else {
-      html += `<div class="heatmap-hour-label">${pad(h)}</div>`;
-    }
-    for(let d=0; d<7; d++){
-      const count = grid[h][d];
-      const lvl = count === 0 ? 0
-                : count <= max*0.25 ? 1
-                : count <= max*0.5  ? 2
-                : count <= max*0.75 ? 3
-                : 4;
-      html += `<div class="heatmap-cell ${lvl?`lvl-${lvl}`:''}" title="${days[d]} ${pad(h)}:00 — ${count} ครั้ง"></div>`;
-    }
-  }
-  html += `</div></div>`;
-  return html;
-}
 
 // ========== ACHIEVEMENT BADGES ==========
 const BADGES = [
@@ -5981,59 +5894,6 @@ function renderBadgesCard(empId){
 
 // ========== ADVANCED REPORTS ==========
 
-// 1. PIE CHART — สถานะรายเดือน
-function renderStatusPieChart(empId, year, month){
-  if(!empId) return '';
-  const recs = records.filter(r => {
-    const [y,m] = r.date.split('-').map(Number);
-    return r.empId===empId && y===year && m===month+1 && r.checkIn;
-  });
-  if(!recs.length) return '';
-  const _pd = {}; recs.forEach(r => { _pd[r.date] = (_pd[r.date] || false) || !!r.isLate; });   // v279: per day
-  const onTime = Object.values(_pd).filter(v => !v).length;
-  const late = Object.values(_pd).filter(Boolean).length;
-  const ot = recs.filter(r => (r.otMin||0) > 0).length;
-  const total = recs.length;
-
-  const data = [
-    {label:'ตรงเวลา', val:onTime, color:'#00ff9d'},
-    {label:'มาสาย',   val:late,   color:'#ff2d55'},
-    {label:'ทำ OT',   val:ot,     color:'#ffe600'},
-  ].filter(d => d.val > 0);
-
-  const radius = 50, cx = 60, cy = 60;
-  const circ = 2 * Math.PI * radius;
-  let offset = 0;
-  const segments = data.map(d => {
-    const pct = d.val / total;
-    const len = pct * circ;
-    const seg = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none"
-      stroke="${d.color}" stroke-width="22"
-      stroke-dasharray="${len} ${circ-len}" stroke-dashoffset="${-offset}"
-      style="filter:drop-shadow(0 0 6px ${d.color}99);transition:all .8s var(--ease-out-expo)"/>`;
-    offset += len;
-    return seg;
-  }).join('');
-
-  return `<div class="report-card">
-    <div class="report-title">🥧 สัดส่วนสถานะ</div>
-    <div class="pie-wrap">
-      <svg class="pie-svg" width="120" height="120" viewBox="0 0 120 120" style="transform:rotate(-90deg)">
-        <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="rgba(255,255,255,.04)" stroke-width="22"/>
-        ${segments}
-      </svg>
-      <div class="pie-legend">
-        ${data.map(d => `
-          <div class="pie-legend-item">
-            <div class="pie-legend-dot" style="background:${d.color};color:${d.color}"></div>
-            <div class="pie-legend-label">${d.label}</div>
-            <div class="pie-legend-val">${d.val} (${Math.round(d.val/total*100)}%)</div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  </div>`;
-}
 
 // 2. COMPARISON CHART — เดือนนี้ vs เดือนที่แล้ว
 function renderComparisonChart(empId, year, month){
@@ -6156,40 +6016,6 @@ function setMonthlyGoal(){
   }
 }
 
-// 4. HISTOGRAM — OT distribution
-function renderOTHistogram(empId, year, month){
-  if(!empId) return '';
-  const recs = records.filter(r => {
-    const [y,m] = r.date.split('-').map(Number);
-    return r.empId===empId && y===year && m===month+1 && r.checkOut && (r.otMin||0) > 0;
-  });
-  if(!recs.length) return '';
-
-  // Buckets: 0-1h, 1-2h, 2-3h, 3-4h, 4-5h, 5+h
-  const buckets = [0,0,0,0,0,0];
-  const labels = ['<1','1-2','2-3','3-4','4-5','5+'];
-  recs.forEach(r => {
-    const h = (r.otMin||0)/60;
-    const i = h < 1 ? 0 : h < 2 ? 1 : h < 3 ? 2 : h < 4 ? 3 : h < 5 ? 4 : 5;
-    buckets[i]++;
-  });
-  const max = Math.max(...buckets);
-
-  return `<div class="report-card">
-    <div class="report-title">📊 OT แบ่งช่วงชั่วโมง</div>
-    <div class="histogram">
-      ${buckets.map((v,i) => `
-        <div class="hist-bar" style="height:${max>0?(v/max*100):0}%" title="${labels[i]} ชม. — ${v} ครั้ง">
-          <div class="hist-bar-label">${v}</div>
-        </div>
-      `).join('')}
-    </div>
-    <div class="hist-axis">
-      ${labels.map(l => `<span>${l}</span>`).join('')}
-    </div>
-    <div style="font-size:11px;color:var(--text2);text-align:center;margin-top:6px">รวม ${recs.length} ครั้งที่ OT</div>
-  </div>`;
-}
 
 // 5. PEAK HOURS — ช่วงเวลาเข้างาน peak
 function renderPeakHours(empId){
@@ -6220,161 +6046,9 @@ function renderPeakHours(empId){
   </div>`;
 }
 
-// 6. LATE PATTERN — วันไหนสายบ่อยสุด
-function renderLatePattern(empId){
-  if(!empId) return '';
-  const dayCounts = [0,0,0,0,0,0,0]; // Sun-Sat
-  records.filter(r => r.empId===empId && r.isLate).forEach(r => {
-    const dow = new Date(r.date).getDay();
-    dayCounts[dow]++;
-  });
-  const total = dayCounts.reduce((a,b) => a+b, 0);
-  if(total === 0){
-    return `<div class="report-card">
-      <div class="report-title">⚠️ พฤติกรรมการมาสาย</div>
-      <div style="text-align:center;padding:18px;color:var(--green);font-size:14px">🎉 ไม่เคยสายเลย ดีมาก!</div>
-    </div>`;
-  }
-  const max = Math.max(...dayCounts);
-  const days = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
-  const dayShort = ['อา','จ','อ','พ','พฤ','ศ','ส'];
-  const worstDay = dayCounts.indexOf(max);
 
-  return `<div class="report-card">
-    <div class="report-title">⚠️ พฤติกรรมการมาสาย</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:8px">
-      สายบ่อยสุด: <span style="color:var(--red);font-weight:700">วัน${days[worstDay]}</span> (${max} ครั้ง)
-    </div>
-    ${dayCounts.map((v,i) => `
-      <div class="late-pattern-row">
-        <div class="late-pattern-day">${dayShort[i]}</div>
-        <div class="late-pattern-bar">
-          <div class="late-pattern-fill" style="width:${max>0?(v/max*100):0}%"></div>
-          ${v>0?`<div class="late-pattern-num">${v}</div>`:''}
-        </div>
-      </div>
-    `).join('')}
-    <div style="font-size:11px;color:var(--text3);text-align:center;margin-top:6px">รวม ${total} ครั้งที่สาย</div>
-  </div>`;
-}
 
-// 7. ABSENCE CALENDAR MINI — ปฏิทินวันที่ไม่มา
-function renderAbsenceCalendar(empId, year, month){
-  if(!empId) return '';
-  const daysInMonth = new Date(year, month+1, 0).getDate();
-  const today = new Date();
-  const isThisMonth = today.getFullYear()===year && today.getMonth()===month;
-  const todayDate = today.getDate();
-  const myDates = new Set(records.filter(r => {
-    const [y,m] = r.date.split('-').map(Number);
-    return r.empId===empId && y===year && m===month+1 && r.checkIn;
-  }).map(r => r.date));
-  const holidays = getHolidays();
 
-  const cells = [];
-  let absent = 0, present = 0;
-  for(let d=1; d<=daysInMonth; d++){
-    const dateStr = `${year}-${pad(month+1)}-${pad(d)}`;
-    const date = new Date(dateStr);
-    const dow = date.getDay();
-    let cls;
-    if(holidays[dateStr]){ cls = 'holiday'; }
-    else if(dow === 6){ cls = 'weekend'; }   // v279: Saturday only
-    else if(isThisMonth && d > todayDate){ cls = 'future'; }
-    else if(myDates.has(dateStr)){ cls = 'present'; present++; }
-    else{ cls = 'absent'; absent++; }
-    cells.push(`<div class="absence-cell ${cls}" title="${d}/${month+1}">${d}</div>`);
-  }
-
-  return `<div class="report-card">
-    <div class="report-title">📅 ภาพรวมเดือน</div>
-    <div style="display:flex;justify-content:space-around;font-size:12px;margin-bottom:8px">
-      <div style="text-align:center"><div style="color:var(--green);font-weight:700;font-size:16px;font-family:var(--mono)">${present}</div><div style="color:var(--text3);font-size:10px">มาแล้ว</div></div>
-      <div style="text-align:center"><div style="color:var(--red);font-weight:700;font-size:16px;font-family:var(--mono)">${absent}</div><div style="color:var(--text3);font-size:10px">ขาด</div></div>
-    </div>
-    <div class="absence-mini">${cells.join('')}</div>
-    <div class="absence-legend">
-      <div class="absence-legend-item"><div class="absence-legend-dot" style="background:rgba(0,255,157,.3)"></div>มา</div>
-      <div class="absence-legend-item"><div class="absence-legend-dot" style="background:rgba(255,45,85,.3)"></div>ขาด</div>
-      <div class="absence-legend-item"><div class="absence-legend-dot" style="background:rgba(0,200,255,.2)"></div>หยุด</div>
-      <div class="absence-legend-item"><div class="absence-legend-dot" style="background:rgba(255,255,255,.1)"></div>วันเสาร์</div>
-    </div>
-  </div>`;
-}
-
-// 8. WEEKLY SUMMARY
-function renderWeeklySummary(empId){
-  if(!empId) return '';
-  const today = new Date();
-  const monday = new Date(today);
-  const dow = today.getDay();
-  const diffToMon = dow === 0 ? -6 : 1 - dow;
-  monday.setDate(today.getDate() + diffToMon);
-  monday.setHours(0,0,0,0);
-
-  const recs = records.filter(r => {
-    const d = new Date(r.date);
-    return r.empId===empId && d >= monday && r.checkOut;
-  });
-  if(!recs.length) return '';
-  const totalH = recs.reduce((s,r) => s+calcHours(r.checkIn,r.checkOut), 0);
-  const totalOT = recs.reduce((s,r) => s+(r.otMin||0), 0)/60;
-  const days = new Set(recs.map(r => r.date)).size;
-  const lateCount = recs.filter(r => r.isLate).length;
-
-  return `<div class="report-card">
-    <div class="report-title">📅 สัปดาห์นี้</div>
-    <div class="week-summary">
-      <div class="week-stat"><div class="week-stat-icon">📆</div><div class="week-stat-val">${days}</div><div class="week-stat-lbl">วันที่มา</div></div>
-      <div class="week-stat"><div class="week-stat-icon">⏰</div><div class="week-stat-val">${fmtHM(totalH*60)}</div><div class="week-stat-lbl">ชม.รวม</div></div>
-      <div class="week-stat"><div class="week-stat-icon">⚡</div><div class="week-stat-val" style="color:var(--yellow)">${fmtHM(totalOT*60)}</div><div class="week-stat-lbl">ชม.OT</div></div>
-      <div class="week-stat"><div class="week-stat-icon">${lateCount===0?'💯':'⚠️'}</div><div class="week-stat-val" style="color:${lateCount===0?'var(--green)':'var(--red)'}">${lateCount}</div><div class="week-stat-lbl">ครั้งสาย</div></div>
-    </div>
-  </div>`;
-}
-
-// 9. PRODUCTIVITY TREND (3-month moving avg)
-function renderProductivityTrend(empId){
-  if(!empId) return '';
-  const months = [];
-  const today = new Date();
-  for(let i=2; i>=0; i--){
-    const d = new Date(today.getFullYear(), today.getMonth()-i, 1);
-    const recs = records.filter(r => {
-      const [y,m] = r.date.split('-').map(Number);
-      return r.empId===empId && y===d.getFullYear() && m===d.getMonth()+1 && r.checkOut;
-    });
-    const h = recs.reduce((s,r) => s+calcHours(r.checkIn,r.checkOut), 0);
-    months.push({label:d.toLocaleString('th-TH',{month:'short'}), h});
-  }
-  const cur = months[2].h;
-  const prev = months[1].h;
-  const diff = cur - prev;
-  const pct = prev > 0 ? Math.round(diff/prev*100) : 0;
-
-  let arrow = 'same', arrowText = '— เท่าเดิม';
-  if(diff > 0.5){ arrow = 'up'; arrowText = `↑ เพิ่มขึ้น ${pct}%`; }
-  else if(diff < -0.5){ arrow = 'down'; arrowText = `↓ ลดลง ${Math.abs(pct)}%`; }
-
-  const max = Math.max(...months.map(m => m.h), 1);
-  return `<div class="report-card">
-    <div class="report-title">📈 แนวโน้ม 3 เดือน</div>
-    <div style="display:flex;align-items:flex-end;gap:8px;height:90px;margin:10px 0">
-      ${months.map((m,i) => `
-        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%">
-          <div style="font-family:var(--mono);font-size:10px;font-weight:600;color:${i===2?'var(--accent)':'var(--text2)'}">${fmtHMt(m.h*60)}</div>
-          <div style="flex:1;display:flex;align-items:flex-end;width:100%">
-            <div style="width:100%;height:${(m.h/max*100)}%;min-height:2px;background:${i===2?'linear-gradient(180deg,var(--accent2),var(--accent))':'linear-gradient(180deg,rgba(140,165,255,.62),rgba(140,165,255,.28))'};border-radius:8px 8px 3px 3px;${i===2?'box-shadow:0 0 10px var(--accent)':''};transition:height .8s var(--ease-out-expo)"></div>
-          </div>
-          <div style="font-size:10px;color:var(--text3)">${m.label}</div>
-        </div>
-      `).join('')}
-    </div>
-    <div style="text-align:center;margin-top:8px">
-      <span class="trend-arrow ${arrow}">${arrowText}</span>
-    </div>
-  </div>`;
-}
 
 // ========== SELECTORS ==========
 function populateSels(){
@@ -7434,8 +7108,6 @@ function changeMonth(d) {
   renderSummary();
 }
 
-// ========== OPEN MODAL (alias) ==========
-function openModal() { openAddEmpModal(); }
 
 // ========== RENDER STATUS ==========
 let _statusFilter = 'all';
@@ -9605,19 +9277,6 @@ async function subscribePush(){
   return sub;
 }
 
-async function unsubscribePush(){
-  if(!('serviceWorker' in navigator)) return;
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
-  if(sub){
-    try { await sub.unsubscribe(); } catch(e){}
-  }
-  // ลบจาก Firebase
-  const path = _subPath();
-  if(path && fbConn){
-    try { await db.ref(path).remove(); } catch(e){}
-  }
-}
 
 // อัพเดท lastSeen ทุกครั้งที่เปิดแอป (เพื่อรู้ว่า device active อยู่)
 async function _updatePushLastSeen(){
@@ -9714,10 +9373,6 @@ function showAIDebugLog(){
   } catch(e){
     alert('อ่าน log ไม่ได้: ' + e.message);
   }
-}
-function clearAIDebugLog(){
-  try { localStorage.removeItem('tt_ai_debug'); showToast('🗑 ล้าง log แล้ว','success'); }
-  catch(e){}
 }
 
 function _getAIKey(){
@@ -11193,31 +10848,7 @@ function richConfetti(originX, originY, colorPalette) {
   }
 }
 
-// 2. Ripple effect on button click
-function addRipple(button, event) {
-  if (!button) return;
-  const rect = button.getBoundingClientRect();
-  const x = (event && event.clientX != null) ? event.clientX - rect.left : rect.width / 2;
-  const y = (event && event.clientY != null) ? event.clientY - rect.top : rect.height / 2;
-  const ripple = document.createElement('span');
-  ripple.className = 'ripple-effect';
-  ripple.style.left = x + 'px';
-  ripple.style.top = y + 'px';
-  ripple.style.background = button.classList.contains('btn-in') ? 'rgba(48,209,88,0.5)'
-                          : button.classList.contains('btn-out') ? 'rgba(255,69,58,0.5)'
-                          : 'rgba(255,255,255,0.5)';
-  const cs = getComputedStyle(button);
-  if (cs.position === 'static') button.style.position = 'relative';
-  button.appendChild(ripple);
-  setTimeout(() => ripple.remove(), 750);
-}
 
-// 3. Glow burst ring expansion
-function burstGlowRing(button) {
-  if (!button) return;
-  button.classList.add('bursting');
-  setTimeout(() => button.classList.remove('bursting'), 850);
-}
 
 // 4. Count-up animation
 function animateCountUp(el, fromVal, toVal, duration, decimals) {
@@ -11346,25 +10977,6 @@ function animateStatsIn(container) {
   }, {passive: true});
 })();
 
-// 6. Wiggle on badged buttons
-function setBadgeWiggle(selector, hasNew) {
-  document.querySelectorAll(selector).forEach(el => {
-    if (hasNew) {
-      el.classList.add('has-badge');
-      if (!el.querySelector('.notif-badge')) {
-        const dot = document.createElement('div');
-        dot.className = 'notif-badge';
-        const cs = getComputedStyle(el);
-        if (cs.position === 'static') el.style.position = 'relative';
-        el.appendChild(dot);
-      }
-    } else {
-      el.classList.remove('has-badge');
-      const dot = el.querySelector('.notif-badge');
-      if (dot) dot.remove();
-    }
-  });
-}
 
 // 7. Wire up ripple + glow + confetti on check-in/out buttons
 document.addEventListener('DOMContentLoaded', () => {
@@ -11489,7 +11101,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v459';
+const APP_VERSION = 'v460';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -12393,32 +12005,6 @@ function initSwipeDelete(wrapEl, onDelete, onEdit) {
   }, {passive:true});
 }
 
-function wrapRecordSwipe(container) {
-  if(!container) return;
-  const items = container.querySelectorAll('.rec-item, .history-item');
-  items.forEach(el => {
-    if(el.closest('.swipe-wrap')) return; // already wrapped
-    const recId = el.querySelector('[onclick*="deleteRec"]')?.getAttribute('onclick')?.match(/'([^']+)'/)?.[1];
-    const empId = el.querySelector('[onclick*="deleteRec"]')?.getAttribute('onclick')?.match(/'([^']+)',\s*'([^']+)'/)?.[2];
-    const editBtn = el.querySelector('.btn-edit, [onclick*="openEdit"]');
-    const delBtn  = el.querySelector('.btn-del, [onclick*="deleteRec"]');
-    if(!recId) return;
-
-    const wrap = document.createElement('div');
-    wrap.className = 'swipe-wrap';
-    const actions = document.createElement('div');
-    actions.className = 'swipe-actions';
-    actions.innerHTML = `
-      <button class="swipe-edit-btn" onclick="${editBtn?.getAttribute('onclick')||''}" aria-label="แก้ไข"><svg class="ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2"/></svg></button>
-      <button class="swipe-del-btn" onclick="${delBtn?.getAttribute('onclick')||''}" aria-label="ลบ"><svg class="ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 7h16M9 7V4.8c0-.4.4-.8.8-.8h4.4c.4 0 .8.4.8.8V7M6.5 7l.8 12.2c.1.9.8 1.8 1.8 1.8h5.8c1 0 1.7-.9 1.8-1.8L17.5 7M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
-
-    el.classList.add('swipe-item');
-    el.parentNode.insertBefore(wrap, el);
-    wrap.appendChild(el);
-    wrap.appendChild(actions);
-    initSwipeDelete(wrap, ()=>{}, ()=>{});
-  });
-}
 
 // ===== MINI TREND CHART (history) =====
 function renderMiniTrendChart(containerId) {
@@ -12800,13 +12386,6 @@ function flashReactiveNumber(el){
   if(navigator.vibrate) navigator.vibrate(15);
 }
 
-function flashPulseRing(el){
-  if(!el) return;
-  if(document.body.classList.contains('cinema-off')) return;
-  el.classList.remove('num-pulse');
-  void el.offsetWidth;
-  el.classList.add('num-pulse');
-}
 
 // Init Batch B effects
 function initCinematicBatchB(){
@@ -12880,23 +12459,7 @@ function initGyroParallax(){
   }
 }
 
-// === Screen shake on important events ===
-function screenShake(){
-  if(document.body.classList.contains('cinema-off')) return;
-  document.body.classList.remove('shaking');
-  void document.body.offsetWidth;
-  document.body.classList.add('shaking');
-  setTimeout(()=>document.body.classList.remove('shaking'), 400);
-}
 
-// === Burst glow on element ===
-function burstGlow(el){
-  if(!el || document.body.classList.contains('cinema-off')) return;
-  el.classList.remove('burst-glow');
-  void el.offsetWidth;
-  el.classList.add('burst-glow');
-  setTimeout(()=>el.classList.remove('burst-glow'), 800);
-}
 
 // Init Batch C
 function initCinematicBatchC(){
@@ -12911,14 +12474,6 @@ if(document.readyState === 'loading'){
 
 // ===== BATCH 1 — Visual JS =====
 
-// === LIQUID MORPH on button click ===
-function liquidMorphPulse(el){
-  if(!el || document.body.classList.contains('cinema-off')) return;
-  el.classList.remove('liquid-morph-active');
-  void el.offsetWidth;
-  el.classList.add('liquid-morph-active');
-  setTimeout(()=>el.classList.remove('liquid-morph-active'), 600);
-}
 
 // === MAGNETIC HOVER on buttons ===
 function initMagneticButtons(){
@@ -12946,66 +12501,8 @@ function initMagneticButtons(){
 // === TEXT SCRAMBLE — animate text changing ===
 const SCRAMBLE_CHARS = '!@#$%^&*()_+-=[]{}|;:,.<>?/~`abcdefghijklmnopqrstuvwxyz0123456789█▓▒░';
 
-function scrambleText(el, finalText, duration=600){
-  if(!el) return;
-  if(document.body.classList.contains('cinema-off')){ el.textContent = finalText; return; }
-  const start = performance.now();
-  const startText = el.textContent;
-  el.classList.add('scrambling','text-scramble');
-  function step(now){
-    const t = Math.min((now - start) / duration, 1);
-    const revealCount = Math.floor(t * finalText.length);
-    let out = '';
-    for(let i=0; i<finalText.length; i++){
-      if(i < revealCount){
-        out += finalText[i];
-      } else {
-        out += SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
-      }
-    }
-    el.textContent = out;
-    if(t < 1) requestAnimationFrame(step);
-    else { el.textContent = finalText; el.classList.remove('scrambling'); }
-  }
-  requestAnimationFrame(step);
-}
 
-// === CARD FLIP 3D ===
-function flipCard(el){
-  if(!el) return;
-  el.classList.toggle('flipped');
-  if(navigator.vibrate) navigator.vibrate(15);
-}
 
-function makeFlipCard(frontEl, backHTML){
-  if(!frontEl || frontEl.dataset.flipReady) return;
-  const wrap = document.createElement('div');
-  wrap.className = 'flip-card';
-  wrap.style.position = 'relative';
-  const inner = document.createElement('div');
-  inner.className = 'flip-card-inner';
-  inner.style.minHeight = (frontEl.offsetHeight || 100) + 'px';
-  // Front clone wrap
-  const front = document.createElement('div');
-  front.className = 'flip-card-front';
-  // Back
-  const back = document.createElement('div');
-  back.className = 'flip-card-back';
-  back.innerHTML = backHTML;
-  // Flip btn
-  const btn = document.createElement('button');
-  btn.className = 'flip-flipper-btn';
-  btn.textContent = '⟲';
-  btn.onclick = e => { e.stopPropagation(); flipCard(wrap); };
-  // Mount
-  inner.appendChild(front);
-  inner.appendChild(back);
-  wrap.appendChild(inner);
-  wrap.appendChild(btn);
-  frontEl.parentNode.insertBefore(wrap, frontEl);
-  front.appendChild(frontEl);
-  frontEl.dataset.flipReady = '1';
-}
 
 // Init Batch 1
 function initBatch1Effects(){
@@ -13037,50 +12534,9 @@ if(document.readyState === 'loading'){
 
 // ===== BATCH 2 — Visual JS =====
 
-// === SMOKE PUFF ===
-function spawnSmokePuff(x, y){
-  if(document.body.classList.contains('cinema-off')) return;
-  for(let i=0; i<5; i++){
-    const puff = document.createElement('div');
-    puff.className = 'smoke-puff';
-    puff.style.left = (x - 15 + (Math.random()-0.5)*20) + 'px';
-    puff.style.top = (y - 15 + (Math.random()-0.5)*10) + 'px';
-    puff.style.animationDelay = (i * 0.05) + 's';
-    document.body.appendChild(puff);
-    setTimeout(()=>puff.remove(), 1600);
-  }
-}
 
-function smokeFromButton(btn){
-  if(!btn) return;
-  const rect = btn.getBoundingClientRect();
-  spawnSmokePuff(rect.left + rect.width/2, rect.top + rect.height/2);
-}
 
-// === LIGHTNING BOLT ===
-function spawnLightning(x, y, height=120){
-  if(document.body.classList.contains('cinema-off')) return;
-  const bolt = document.createElement('div');
-  bolt.className = 'lightning-bolt';
-  bolt.style.left = x + 'px';
-  bolt.style.top = (y - height) + 'px';
-  bolt.style.height = height + 'px';
-  // Random zigzag with clipPath
-  bolt.style.clipPath = `polygon(40% 0,60% 30%,40% 50%,60% 100%,40% 100%,50% 50%,30% 30%,50% 0)`;
-  document.body.appendChild(bolt);
-  setTimeout(()=>bolt.remove(), 800);
-}
 
-function lightningOnElement(el){
-  if(!el) return;
-  const rect = el.getBoundingClientRect();
-  for(let i=0; i<3; i++){
-    setTimeout(() => {
-      const x = rect.left + Math.random() * rect.width;
-      spawnLightning(x, rect.top, 80 + Math.random()*60);
-    }, i * 80);
-  }
-}
 
 // === CRYSTAL SHATTER ===
 function crystalShatter(x, y){
@@ -13294,42 +12750,6 @@ function _perDay(empId, field, pickLast){
   records.forEach(r => { if(r.empId!==empId || !r[field]) return; const cur = by[r.date];
     if(!cur || (pickLast ? r[field] > cur[field] : r[field] < cur[field])) by[r.date] = r; });
   return Object.values(by);
-}
-function getAvgCheckInTime(empId){
-  const recs = _perDay(empId, 'checkIn', false);
-  if(recs.length < 5) return null;
-  const totalMin = recs.reduce((s,r) => {
-    const [h,m] = r.checkIn.split(':').map(Number);
-    return s + h*60 + m;
-  }, 0);
-  return Math.round(totalMin / recs.length);
-}
-function getCheckInDeviation(empId){
-  const avg = getAvgCheckInTime(empId);
-  if(avg === null) return null;
-  const recs = _perDay(empId, 'checkIn', false);
-  const variance = recs.reduce((s,r) => {
-    const [h,m] = r.checkIn.split(':').map(Number);
-    const diff = (h*60+m) - avg;
-    return s + diff*diff;
-  }, 0) / recs.length;
-  return Math.sqrt(variance);
-}
-function detectSlowCheckIn(empId, currentTime){
-  const avg = getAvgCheckInTime(empId);
-  const stdDev = getCheckInDeviation(empId);
-  if(avg === null || stdDev === null) return null;
-  const [h,m] = currentTime.split(':').map(Number);
-  const cur = h*60 + m;
-  const lateAmt = cur - avg;
-  if(lateAmt > stdDev * 1.5){
-    return {
-      late: true,
-      avgTime: pad(Math.floor(avg/60)) + ':' + pad(avg%60),
-      lateMinutes: Math.round(lateAmt)
-    };
-  }
-  return {late:false};
 }
 
 // 2. SMART CHECK-OUT SUGGESTION
@@ -13641,51 +13061,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// ===== EFFECT 2: CONFETTI on check-in success =====
-function launchConfetti(colors) {
-  const canvas = document.getElementById('confetti-canvas');
-  if(!canvas) return;
-  canvas.width  = window.innerWidth;
-  canvas.height = window.innerHeight;
-  canvas.style.display = 'block';
-  const ctx = canvas.getContext('2d');
-  const pieces = Array.from({length: 90}, () => ({
-    x: canvas.width  * (0.3 + Math.random() * 0.4),
-    y: canvas.height * 0.5,
-    vx: (Math.random() - 0.5) * 14,
-    vy: -10 - Math.random() * 10,
-    r: 4 + Math.random() * 5,
-    color: colors[Math.floor(Math.random()*colors.length)],
-    rot: Math.random() * Math.PI * 2,
-    spin: (Math.random() - 0.5) * 0.3,
-    shape: Math.random() > 0.5 ? 'rect' : 'circle',
-    alpha: 1
-  }));
-  let frame = 0;
-  function draw() {
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    let alive = false;
-    pieces.forEach(p => {
-      p.x  += p.vx; p.y += p.vy;
-      p.vy += 0.45; p.vx *= 0.98;
-      p.rot += p.spin;
-      p.alpha -= 0.013;
-      if(p.alpha <= 0) return;
-      alive = true;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.color;
-      if(p.shape === 'rect') ctx.fillRect(-p.r, -p.r/2, p.r*2, p.r);
-      else { ctx.beginPath(); ctx.arc(0,0,p.r,0,Math.PI*2); ctx.fill(); }
-      ctx.restore();
-    });
-    if(alive && frame++ < 200) requestAnimationFrame(draw);
-    else { ctx.clearRect(0,0,canvas.width,canvas.height); canvas.style.display='none'; frame=0; }
-  }
-  draw();
-}
 
 // ===== EFFECT 2+4: Hook into doCheckIn/doCheckOut =====
 
@@ -14970,13 +14345,6 @@ if('serviceWorker' in navigator) {
     setTimeout(function(){ try { if (bg.parentNode) bg.remove(); } catch(_){} }, 260);
   }
 
-  function rowFor(label, valMine, valTheirs){
-    var diff = String(valMine) !== String(valTheirs);
-    return [
-      '<div class="conflict-row"><span class="l">' + escapeHtml(label) + '</span><span class="v' + (diff ? ' diff' : '') + '">' + escapeHtml(valMine || '—') + '</span></div>',
-      '<div class="conflict-row"><span class="l">' + escapeHtml(label) + '</span><span class="v' + (diff ? ' diff' : '') + '">' + escapeHtml(valTheirs || '—') + '</span></div>'
-    ];
-  }
 
   function fmtTs(ts){
     if (!ts) return '—';
@@ -15106,7 +14474,6 @@ if('serviceWorker' in navigator) {
   }
   function thDay(d){ return ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'][d.getDay()]; }
   function thMonth(m){ return ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][m]; }
-  function thMonthFull(m){ return ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'][m]; }
 
   // Helper: get current user (try multiple scopes)
   function getUser(){
@@ -24271,11 +23638,6 @@ html.vt-back::view-transition-new(rudy-page){ animation-name:vtInB; }
     W.onTime = Math.round((W.days - W.late) / Math.max(1, dates.length) * 100); W.onTime = Math.max(0, Math.min(100, W.onTime));
     try { var have = JSON.parse(localStorage.getItem('tt_ach_' + me) || '[]') || []; W.medals = have; } catch(e){ W.medals = []; }
     return W;
-  }
-  function medalHTML(id){
-    var D = (window.ACH_DEFS || []).filter(function(x){ return x.id === id; })[0]; if(!D) return '';
-    var I = window.RB_ICONS; if(I && I['medal_' + id]) return '<img src="' + I['medal_' + id] + '" alt="">';
-    return '<span class="ach-css" style="background:radial-gradient(circle at 35% 30%,#FFE58A,#D9A21E);color:#8E6200">' + esc(D.big) + '</span>';
   }
   function slides(W){
     var I = window.RB_ICONS || {}, lbl = MON[W.m] + ' ' + (W.y + 543), H = hm(W.paidMin), O = hm(W.otMin);
