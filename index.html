@@ -11583,7 +11583,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v456';
+const APP_VERSION = 'v457';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -22558,18 +22558,52 @@ svg.rb .rb-armL{ transform-origin:50% 8%; animation:rbSwing 3.2s ease-in-out inf
           try { window.__rbRobotPic = out.robot; var gp = window.rgPic && window.rgPic(); if(gp) out.robot = gp; } catch(_){}   // v423
         } catch(e){}
         renderer.setSize(PX, PX, false);
-        window.RB_ICONS = out;
-        try { window.dispatchEvent(new Event('rbicons')); } catch(e){}
-        // v367: keep a clean fresh bake for the next start (not the robot picture —
-        // its accessories follow the day, so it is drawn every time)
-        if(!fromCache && bakeOK && SIG) try {
-          var keep = {}, n = 0; for(var k in out) if(k !== 'robot'){ keep[k] = out[k]; n++; }
-          if(n) caches.open(ICON_CACHE).then(function(c){
-            return c.keys().then(function(ks){ return Promise.all(ks.map(function(q){ return q.url.indexOf(SIG) < 0 ? c.delete(q) : null; })); })
-              .then(function(){ return c.put('./' + SIG, new Response(JSON.stringify(keep), { headers:{ 'Content-Type':'application/json' } })); });
-          }).catch(function(){});
-        } catch(e){}
+        // v457: a bake — fresh or kept — is looked at before it is used (see icoBlank)
+        Promise.all(['sprout', 'box', 'coin'].map(function(k){ return icoBlank(out[k]); })).then(function(b){
+          var empty = b.indexOf(true) >= 0;
+          icoNote(empty ? 'blank' : 'ok');
+          if(empty){
+            // the flat icons stay; only the girl's picture (drawn without WebGL) is kept for the empty states
+            window.RB_ICONS = out.robot && out.robot !== window.__rbRobotPic ? { robot:out.robot } : {};
+            try { window.dispatchEvent(new Event('rbicons')); } catch(e){}
+            if(fromCache && SIG) try { caches.open(ICON_CACHE).then(function(c){ return c.delete('./' + SIG); }).catch(function(){}); } catch(e){}
+            return;
+          }
+          window.RB_ICONS = out;
+          try { window.dispatchEvent(new Event('rbicons')); } catch(e){}
+          // v367: keep a clean fresh bake for the next start (not the robot picture —
+          // its accessories follow the day, so it is drawn every time)
+          if(!fromCache && bakeOK && SIG) try {
+            var keep = {}, n = 0; for(var k in out) if(k !== 'robot'){ keep[k] = out[k]; n++; }
+            if(n) caches.open(ICON_CACHE).then(function(c){
+              return c.keys().then(function(ks){ return Promise.all(ks.map(function(q){ return q.url.indexOf(SIG) < 0 ? c.delete(q) : null; })); })
+                .then(function(){ return c.put('./' + SIG, new Response(JSON.stringify(keep), { headers:{ 'Content-Type':'application/json' } })); });
+            }).catch(function(){});
+          } catch(e){}
+        });
       }
+      // v457: an empty bake. On the owner's iPhone the icons came out blank (iOS has read WebGL pictures back empty
+      // before) and the สวน / โรงแพ็ค buttons showed no icon at all — only the space kept for one. Three of the icons on
+      // home are shrunk to 32×32 and their visible pixels counted; one empty → the whole bake is not used.
+      function icoBlank(src){
+        return new Promise(function(res){
+          if(!src) return res(true);
+          var im = new Image();
+          im.onload = function(){
+            try {
+              var c = document.createElement('canvas'); c.width = c.height = 32;
+              var g = c.getContext('2d'); g.drawImage(im, 0, 0, 32, 32);
+              var d = g.getImageData(0, 0, 32, 32).data, n = 0;
+              for(var i = 3; i < d.length; i += 4) if(d[i] > 24) n++;
+              res(n < 20);   // a real icon here has 100+ (the sprout, the thinnest, about 120)
+            } catch(e){ res(false); }   // could not look — use it, as before
+          };
+          im.onerror = function(){ res(true); };
+          im.src = src;
+        });
+      }
+      // what happened, for Settings → สถานะระบบ → เวลาเปิดแอพ, and so an empty bake is not tried again in this version
+      function icoNote(s){ try { localStorage.setItem('rudy_ico3d', JSON.stringify({ s:s, sig:SIG, v:VER })); } catch(e){} }
       // one icon per task, yielding between them: frames and taps keep flowing
       function step(){
         // v404: each icon is one long task (resize + render + PNG encode) — wait while a page is changing or scrolling
@@ -22597,6 +22631,18 @@ svg.rb .rb-armL{ transform-origin:50% 8%; animation:rbSwing 3.2s ease-in-out inf
         for(var si = 0; si < sigSrc.length; si++) h = (h * 31 + sigSrc.charCodeAt(si)) | 0;
         SIG = 'rb-icons-' + (h >>> 0).toString(36);
       } catch(e){ SIG = ''; }
+      // v457: this version already baked empty icons on this phone — the flat icons stay, and the first seconds after
+      // opening are not spent on another bake (a new version tries once more)
+      var VER = typeof APP_VERSION !== 'undefined' ? APP_VERSION : '';
+      try {
+        var was = JSON.parse(localStorage.getItem('rudy_ico3d') || 'null');
+        if(was && was.s === 'blank' && was.sig === SIG && was.v === VER){
+          var gp0 = null; try { gp0 = window.rgPic && window.rgPic(); } catch(_){}
+          window.RB_ICONS = gp0 ? { robot:gp0 } : {};
+          try { window.dispatchEvent(new Event('rbicons')); } catch(e){}
+          return;
+        }
+      } catch(e){}
       var begun = false;
       setTimeout(function(){ begin(null); }, 3000);   // the cache didn't answer — bake as before
       function begin(cached){
@@ -24713,16 +24759,25 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     document.addEventListener('visibilitychange', function(){ if(document.hidden) save(); });   // left early: keep what there is
     var sec = function(v){ return v == null ? '–' : (v / 1000).toFixed(1); };
     window.rudyBootLog = function(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch(x){ return []; } };
+    // v457: and whether this phone could draw the 3D icons (the robot module's bake — see icoBlank there)
+    function ico3d(){
+      var r = null; try { r = JSON.parse(localStorage.getItem('rudy_ico3d') || 'null'); } catch(y){}
+      var v = r && r.v ? ' (' + String(r.v).replace(/[<>&"]/g, '') + ')' : '';
+      var t = !r ? 'ยังไม่ได้วาดบนเครื่องนี้ — ใช้ไอคอนแบน'
+        : r.s === 'ok' ? 'วาดได้ ✓' + v
+        : 'เครื่องนี้วาดออกมาว่างเปล่า — ใช้ไอคอนแบนแทน' + v + ' · เวอร์ชันถัดไปจะลองวาดใหม่ 1 ครั้ง';
+      return '<div style="margin-top:8px;color:var(--ink)">ไอคอน 3 มิติ (ปุ่ม สวน / โรงแพ็ค): ' + t + '</div>';
+    }
     window.rudyBootHtml = function(){
       var log = window.rudyBootLog();
-      if(!log.length) return 'ยังไม่มีบันทึก — ปิดแอพให้สนิทแล้วเปิดใหม่สักครั้ง';
+      if(!log.length) return 'ยังไม่มีบันทึก — ปิดแอพให้สนิทแล้วเปิดใหม่สักครั้ง' + ico3d();
       return '<div style="font-weight:700;color:var(--ink);margin-bottom:4px">เปิดแอพ ' + log.length + ' ครั้งล่าสุด (เครื่องนี้) · วินาทีนับจากแตะไอคอน</div>' +
         log.map(function(x){
           var when = ''; try { when = new Date(x.t).toLocaleString('th-TH', { timeZone:'Asia/Jerusalem', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }); } catch(y){}
           return '<div style="font-variant-numeric:tabular-nums;margin-top:3px">' + when + ' · ' + String(x.v || '').replace(/[<>&"]/g, '') +
             ' · หน้าโหลดมา ' + sec(x.html) + ' · พร้อม ' + sec(x.dcl) + ' · ล็อกอิน ' + (x.user === 0 ? 'ไม่ได้ล็อกอิน' : sec(x.auth)) +
             ' · เห็นแอพ ' + sec(x.shown) + ' · ข้อมูลมา ' + sec(x.data) + '</div>';
-        }).join('');
+        }).join('') + ico3d();
     };
     window.onShowBootLog = function(){
       var o = document.getElementById('boot-log-out'); if(!o) return;

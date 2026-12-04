@@ -28,6 +28,7 @@ the team's iPhones, though it is still not iOS itself (no home-screen app, no iO
 | `ui/boot-log.test.js` | the open-time log (v451): each page load keeps when the page arrived, was ready, sign-in answered, the app came on screen and the data arrived; newest first, last 10; kept if the app is left early; listed under Settings → สถานะระบบ → "เวลาเปิดแอพ" in Israel time |
 | `ui/lazy-libs.test.js` | the Excel and chart libraries load when first needed (v452): none at startup; opening ตัวเลข loads xlsx (the Excel button saves at the first tap) and draws its charts; Excel tapped before xlsx is ready asks for one more tap; the team's month dashboard draws its charts |
 | `ui/clock-card.test.js` | the home clock card (v454–v456): in the glass + sky look the date under the clock is 14px (on one line, also 320 wide), the place line 14px bold, the slider label 16px; in dark mode the card is glass, the sky showing through (glass + sky and the glass look; v456); hidden date in the iPhone look; a pull-to-refresh shows one "รีเฟรชแล้ว ✓" at the top, never over the check-in slider, and it goes about 1.8 s later (a real finger pull in Chromium; the note is recorded inside the page as it happens, so a slow test machine cannot make the check miss it) |
+| `ui/icons3d.test.js` | the 3D icons (v457) — three.js let through for this test only: a good bake puts the 3D pictures on the สวน / โรงแพ็ค buttons; an empty one (WebGL read back blank, as on the owner's iPhone) leaves the flat icons, is noted under Settings → สถานะระบบ → เวลาเปิดแอพ and not tried again in that version; a new version tries once more |
 | `ui/update.test.js` | the app never reloads itself after a deploy: opened after one it just runs the new version; open while one lands it shows the "มีเวอร์ชันใหม่" banner, and tapping it loads the new version; with a weak signal (the page 12 s slow, in a fresh profile) the saved page opens after the worker's 3 s wait and the slow answer refreshes it for the next open (v453) (a local web server with the real service worker) |
 
 Rules for new tests:
@@ -35,7 +36,8 @@ Rules for new tests:
 - **Made-up data only** — never a real name, email or record (this repository is public, and so are its Actions logs).
   `tests/lib/harness.js` has a made-up team (`ADMIN`, `WORKER`, `WORKER2`).
 - **Firebase is never reached**: open the app with `openApp()` from the harness, which blocks Firebase, the AI and the
-  weather service and calls `db.goOffline()`. A test that opens a browser context of its own calls
+  weather service and calls `db.goOffline()`. three.js (the 3D robot and icons) is blocked too, unless a test asks for it
+  (`openApp(b, { three: true })`); `init` adds a script of the test's own that runs before the app's. A test that opens a browser context of its own calls
   `guardNetwork(ctx)` first: the same blocking, and the app's CDN files (Firebase's SDK, chart.js, xlsx, fonts)
   downloaded once per test file and served from memory, a hung download retried — one slow CDN answer used to stall a
   page load past the test's limit.

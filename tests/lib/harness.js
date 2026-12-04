@@ -49,6 +49,9 @@ function loadRegions(names, exportsList, opts = {}) {
 // ---- the app in a browser, for UI tests ----------------------------------------------------------------------------
 const BLOCK = /firebasedatabase\.app|firebaseio\.com|identitytoolkit\.googleapis|securetoken\.googleapis|firebaseinstallations\.googleapis|fcmregistrations\.googleapis|generativelanguage\.googleapis|api\.open-meteo\.com|three@0\.149\.0/;
 const FB_WS = /firebasedatabase\.app|firebaseio\.com/;
+// three.js (the 3D robot and the 3D icons it bakes) is blocked as well — drawn in software it would slow every UI test
+// down; the test of the 3D icons lets it through: openApp(b, { three: true }).
+const BLOCK_NO3D = new RegExp(BLOCK.source.replace('|three@0\\.149\\.0', ''));
 
 // The libraries the app loads from CDNs: Firebase's SDK (www.gstatic.com), chart.js and xlsx (cdn.jsdelivr.net), the
 // fonts (Google). The page's load (DOMContentLoaded) waits for those scripts, so one slow CDN answer stalled a test past
@@ -70,10 +73,11 @@ async function cdnDownload(route) {
   throw err;
 }
 // Every test page goes through this: Firebase, the AI and the weather service blocked, the CDN files as above.
-async function guardNetwork(ctx) {
-  await ctx.route(u => BLOCK.test(u.toString()), r => r.abort());
+async function guardNetwork(ctx, o) {
+  const block = o && o.three ? BLOCK_NO3D : BLOCK;
+  await ctx.route(u => block.test(u.toString()), r => r.abort());
   await ctx.routeWebSocket(FB_WS, ws => ws.close());
-  await ctx.route(u => { const s = u.toString(); return CDN.test(s) && !BLOCK.test(s); }, async route => {
+  await ctx.route(u => { const s = u.toString(); return CDN.test(s) && !block.test(s); }, async route => {
     const url = route.request().url();
     if (route.request().method() !== 'GET') return route.fallback();
     if (!cdnFiles.has(url)) cdnFiles.set(url, cdnDownload(route));
@@ -128,11 +132,12 @@ async function openApp(browser, o) {
   o = Object.assign({ width: 375, height: 812, time: '2026-11-28T19:19:00+02:00', user: WORKER,
     employees: [ADMIN, WORKER, WORKER2], records: [], storage: {}, settle: 4000 }, o || {});
   const ctx = await browser.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.dpr || 1, timezoneId: o.tz || 'Asia/Jerusalem' });
-  await guardNetwork(ctx);
+  await guardNetwork(ctx, { three: o.three });
   await ctx.clock.install({ time: new Date(o.time) });
   if (!o.fixedClock) await ctx.clock.resume();
   const p = await ctx.newPage(); const errors = watchErrors(p);
   await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, Object.assign({}, LOOK, o.storage));
+  if (o.init) await p.addInitScript(o.init);   // a test's own script, run before the app's
   await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });   // a ceiling: 3 tries of a hung CDN download
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
   await p.evaluate(({ emps, uid, recs }) => {
