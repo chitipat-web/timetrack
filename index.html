@@ -3066,7 +3066,7 @@ body.dark .wc-name-gradient, body.dark #wc-name{
 /* Compact clock hero override */
 .home-a .clock-hero{ padding:18px 18px 20px !important; margin-bottom:12px !important; }
 .home-a .clock-time{ font-size:60px !important; margin:6px 0 0 !important; }
-.home-a .clock-date{ font-size:11px !important; letter-spacing:0.06em !important; text-transform:uppercase !important; margin-bottom:14px !important; }
+.home-a .clock-date{ font-size:14px !important; letter-spacing:0.06em !important; text-transform:uppercase !important; margin-bottom:14px !important; }   /* v455: 14px (was 11px) — v454 asked for 14px for clearer text, but this rule won */
 .home-a .welcome-row{ display:none !important; }
 .home-a .float-dot{ display:none !important; }
 /* STAGE-2 REDESIGN: single state-aware action button.
@@ -11081,7 +11081,7 @@ function haptic(type='light') {
           else if(typeof _syncFirebaseInBackground === 'function') await _syncFirebaseInBackground({uid: curUser?.id});
           updateTodayStatus();
           if(document.getElementById('page-home').classList.contains('active')) renderHome();
-          showToast('✅ รีเฟรชแล้ว', 'success', true);
+          rudyRefreshDone();   // v455: at the top (was showToast — over the check-in slider)
         } catch(e) {}
         indicator.classList.remove('visible');
         if(ptrSpinner) ptrSpinner.style.display = 'none';
@@ -11210,6 +11210,18 @@ function showSkeleton(containerId, rows=3) {
 // ========== TOAST ==========
 // v360: silent=true → no sound (refresh and auto-sync toasts — the owner didn't
 // want a bell every time the app refreshes).
+// v455: the "refreshed" note of a pull-to-refresh shows at the top of the screen, where the finger pulled. It was the
+// shared toast, which sits just above the tab bar — over the check-in slider on home. Three pull-to-refresh handlers
+// run on one pull (initPullToRefresh, setupPullToRefresh, initPullToRefreshWater); each calls this, so one note shows.
+function rudyRefreshDone(){
+  try {
+    let d = document.getElementById('ptr-done');
+    if(!d){ d = document.createElement('div'); d.id = 'ptr-done'; d.setAttribute('role', 'status'); document.body.appendChild(d); }
+    d.textContent = 'รีเฟรชแล้ว ✓';
+    d.classList.add('show');
+    clearTimeout(d._t); d._t = setTimeout(() => d.classList.remove('show'), 1800);
+  } catch(e){ try { showToast('รีเฟรชแล้ว ✓', 'success', true); } catch(_){} }
+}
 function showToast(msg,type='success',silent){
   const t=document.getElementById('toast');t.textContent=msg;t.className=`toast show ${type}`;
   setTimeout(()=>t.className='toast',3200);
@@ -11418,7 +11430,7 @@ function animateStatsIn(container) {
         // v167: success haptic after the refresh actually completes — gives
         // a "done" beat distinct from the "released" medium pulse above.
         if (typeof haptic === 'function') haptic('success');
-        if (typeof showToast === 'function') showToast('รีเฟรชแล้ว ✓', 'success', true);
+        if (typeof rudyRefreshDone === 'function') rudyRefreshDone();   // v455: at the top (was showToast — over the check-in slider)
       }, 1100);
     } else if (ind) {
       ind.classList.remove('visible','ready');
@@ -11571,7 +11583,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v454';
+const APP_VERSION = 'v455';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -12690,7 +12702,7 @@ function initPullToRefreshWater() {
         ptrEl.style.display='none';
         if(labelEl) labelEl.textContent = 'ดึงเพื่อรีเฟรช';
         if(fbConn && typeof syncDown==='function') syncDown();
-        showToast('🔄 รีเฟรชแล้ว','success',true);
+        rudyRefreshDone();   // v455: at the top (was showToast — over the check-in slider)
       }, 800);
     } else {
       ptrEl.style.display = 'none';
@@ -24470,6 +24482,15 @@ html body #toast.toast{ bottom:calc(env(safe-area-inset-bottom,0px) + 104px); ma
   -webkit-backdrop-filter:blur(18px) saturate(1.5); backdrop-filter:blur(18px) saturate(1.5);
   box-shadow:inset 4px 0 0 var(--t-c, #8E9BFF), 0 12px 32px rgba(0,0,0,0.32) !important; }
 html body #toast.toast.success{ --t-c:#34D173; } html body #toast.toast.error{ --t-c:#FF6159; } html body #toast.toast.warning{ --t-c:#FFA53D; }
+/* v455: the pull-to-refresh note (rudyRefreshDone) — the same dark glass with a green edge, at the top where the finger
+   pulled, so it never covers the check-in slider; taps go through it. White text on its solid dark pill. */
+#ptr-done{ position:fixed; left:50%; top:calc(env(safe-area-inset-top,0px) + 12px); z-index:10050; pointer-events:none;
+  transform:translate(-50%,-14px); opacity:0; transition:opacity .25s ease, transform .35s cubic-bezier(.34,1.56,.64,1);
+  padding:9px 16px 9px 18px; border-radius:18px; font-size:14px; font-weight:600; line-height:1.4; white-space:nowrap; color:#fff;
+  background:rgba(22,24,40,0.86); border:1px solid rgba(255,255,255,0.14);
+  -webkit-backdrop-filter:blur(18px) saturate(1.5); backdrop-filter:blur(18px) saturate(1.5);
+  box-shadow:inset 4px 0 0 #34D173, 0 12px 32px rgba(0,0,0,0.32); }
+#ptr-done.show{ opacity:1; transform:translate(-50%,0); }
 /* v340 countdown ring + today-vs-average bars */
 .hwc-ring-row{ display:flex; align-items:center; gap:14px; }
 .hwc-ring{ position:relative; width:66px; height:66px; flex:none; }
