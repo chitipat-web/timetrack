@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Fonts loaded async to prevent render-blocking -->
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&family=Sarabun:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&family=Sarabun:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"></noscript>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"></noscript>
 <!-- Firebase SDK - NO defer (must load in order before inline scripts) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -568,7 +568,6 @@ body.dark .nav{
    registration) — CSS-only centering at fixed thresholds (v209-v211
    attempts) couldn't handle pages that landed between thresholds. */
 .page.active { display:block; }
-@keyframes pageIn{ from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 
 /* === UNIFIED PAGE HEADER === */
 /* v227 iOS Large Title — like Apple Settings/Health page headers.
@@ -1420,38 +1419,6 @@ body.dark .team-subtab:not(.active):hover{
 }
 @keyframes spin { to { transform:rotate(360deg); } }
 
-/* ===== Splash Screen Animations ===== */
-@keyframes splashLogo {
-  0%   { transform:scale(1) rotate(-2deg); box-shadow:0 0 40px rgba(10,132,255,0.6), 0 0 80px rgba(191,90,242,0.5); }
-  100% { transform:scale(1.05) rotate(2deg); box-shadow:0 0 60px rgba(10,132,255,0.85), 0 0 120px rgba(191,90,242,0.7); }
-}
-@keyframes splashPulse {
-  0%   { transform:scale(0.8); opacity:0.8; }
-  100% { transform:scale(1.4); opacity:0; }
-}
-@keyframes splashOrbit {
-  to { transform:rotate(360deg); }
-}
-@keyframes splashOrbitReverse {
-  to { transform:rotate(-360deg); }
-}
-@keyframes splashSparkle {
-  0%, 100% { opacity:0; transform:scale(0.5); }
-  50%      { opacity:1; transform:scale(1.2); }
-}
-@keyframes splashBar {
-  0%   { left:-30%; }
-  100% { left:100%; }
-}
-@keyframes splashFadeIn {
-  from { opacity:0; transform:translateY(10px); }
-  to   { opacity:1; transform:translateY(0); }
-}
-@keyframes splashMesh {
-  0%   { transform:translate(0,0) scale(1); }
-  100% { transform:translate(20px,-15px) scale(1.1); }
-}
-
 /* ===== Interactive Animations ===== */
 
 /* 1. Confetti burst on check-in/out */
@@ -1481,14 +1448,6 @@ body.dark .team-subtab:not(.active):hover{
   contain:strict;
 }
 /* Glow burst on button after press */
-@keyframes glowBurst {
-  0%   { box-shadow:0 8px 22px rgba(48,209,88,0.5), 0 0 0 0 rgba(48,209,88,0.7); }
-  100% { box-shadow:0 8px 22px rgba(48,209,88,0.5), 0 0 0 12px rgba(48,209,88,0); }
-}
-@keyframes glowBurstRed {
-  0%   { box-shadow:0 8px 22px rgba(255,69,58,0.5), 0 0 0 0 rgba(255,69,58,0.7); }
-  100% { box-shadow:0 8px 22px rgba(255,69,58,0.5), 0 0 0 12px rgba(255,69,58,0); }
-}
 /* glow burst disabled — caused visual stretch on rapid taps */
 .btn-in.bursting, .btn-out.bursting { animation:none; }
 
@@ -3006,10 +2965,6 @@ body > main, body > .topbar, body > .top-bar, body > .pages, body > .page,
   animation:none !important;
   pointer-events:none;
 }
-@keyframes aaaStreamRun{
-  0%{ left:-60%; }
-  100%{ left:160%; }
-}
 
 /* ===== AAA LOGO GLOW ===== */
 .wc-name-gradient, #wc-name{
@@ -3338,46 +3293,6 @@ window.rudyBusy = function(ms){ try { var u = performance.now() + (ms || 400); i
 
 <!-- Keyframes for overlay animations + v173 Dime-style wordmark -->
 <style id="dm-inline-anims">
-/* v186: corrected from the actual Dime video (downloaded from
-   user-supplied catbox.moe link, extracted at 30fps). The video shows
-   the GLYPHS visibly rotating during the spiral — they appear at ~135°,
-   ~80°, ~45°, then upright. v185 added an inner counter-rotation that
-   killed the glyph rotation entirely (it kept letters upright through
-   the whole orbit). v186 sets the inner rotation B so that NET glyph
-   rotation = A + B = 720° (exactly 2 full visible spins ending upright)
-   for every letter, regardless of its final position angle.
-   Math (verified): final position = (cx + R*cos(A), R*sin(A)) = (0,0)
-   for natural slot. Net glyph rotation = A + B. */
-@keyframes rudySpiral {
-  0% {
-    opacity:0;
-    transform:translate(var(--cx, 0), 0) rotate(0deg) translateX(0) rotate(0deg) scale(0.18);
-  }
-  18% { opacity:1; }
-  100% {
-    opacity:1;
-    transform:translate(var(--cx, 0), 0)
-              rotate(var(--A, 720deg))
-              translateX(var(--R, 0))
-              rotate(var(--B, 0deg))
-              scale(1);
-  }
-}
-@keyframes rudyDotSpiral {
-  0% {
-    opacity:0;
-    transform:translate(var(--cx, 0), 0) rotate(0deg) translateX(0) rotate(0deg) scale(0);
-  }
-  25% { opacity:1; }
-  100% {
-    opacity:1;
-    transform:translate(var(--cx, 0), 0)
-              rotate(var(--A, 720deg))
-              translateX(var(--R, 0))
-              rotate(var(--B, 0deg))
-              scale(1);
-  }
-}
 /* v222 More page — iOS Settings-style rows. Theme-aware via var(--ink). */
 .more-row{
   display:flex; align-items:center; gap:12px;
@@ -3600,18 +3515,6 @@ body.dark .slide-action{
 /* Legacy dm-* keyframes kept since other styles in this file reference
    them via the .dm-droplet class (still present elsewhere — only the
    instance INSIDE #init-overlay was removed). */
-@keyframes dmDropBob {
-  0% { transform: translateY(0); }
-  100% { transform: translateY(-10px); }
-}
-@keyframes dmRippleOut {
-  0% { width: 100%; height: 100%; opacity: 0.8; border-width: 3px; transform: scale(0.5); }
-  100% { width: 100%; height: 100%; opacity: 0; border-width: 0; transform: scale(2); }
-}
-@keyframes dmWaveBar {
-  0%, 100% { height: 6px; }
-  50% { height: 20px; }
-}
 @keyframes dmBubbleUp {
   0% { transform: translateX(0) translateY(0); opacity: 0; }
   10% { opacity: 0.8; }
@@ -11586,7 +11489,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v458';
+const APP_VERSION = 'v459';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
