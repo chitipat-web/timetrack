@@ -41,17 +41,22 @@ jobs:
         timeout-minutes: 18
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock --no-audit --no-fund "$PLAYWRIGHT"
-          # The browser's system packages and download now and then hang on GitHub's machines (twice in two days, each
-          # until the job's 30-minute limit); one try normally takes 30–90 s — so a try is cut off after 5 minutes and
-          # made again (3 tries), the package database repaired in between.
+          PW="$RUNNER_TEMP/pw/node_modules/.bin/playwright"
+          # A download from the Ubuntu mirror now and then stalls on GitHub's machines (three times in two days; the
+          # job then hung until its 30-minute limit). One try normally takes 30–90 s. apt itself now gives up on a
+          # stalled download after 30 s and tries again (3 times) ...
+          printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts >/dev/null
+          # ... and as a last resort a try is cut off after 5 minutes and made again. The system packages are installed
+          # as root, so the cut-off can stop apt (the runner's user cannot stop root's apt-get — it then held the lock
+          # and every next try failed at once); a leftover apt-get is stopped before the next try.
           ok=0
           for i in 1 2 3; do
-            if timeout -k 20 300 "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}; then ok=1; break; fi
+            if sudo env "PATH=$PATH" timeout -k 20 300 "$PW" install-deps ${{ matrix.browser }} && timeout -k 20 300 "$PW" install ${{ matrix.browser }}; then ok=1; break; fi
             echo "::warning::Playwright install try $i failed or hung — trying again"
-            sudo dpkg --configure -a || true
+            sudo pkill -x apt-get || true; sleep 3; sudo dpkg --configure -a || true
           done
           [ "$ok" = 1 ]
-          timeout -k 20 300 sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf || { sudo dpkg --configure -a || true; sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf; }
+          sudo env "PATH=$PATH" timeout -k 20 300 apt-get install -y --no-install-recommends fonts-tlwg-loma-otf
 
       - name: Tests (${{ matrix.browser }})
         working-directory: scripts
