@@ -4371,6 +4371,8 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
       <button class="btn-primary" id="hcheck-log-btn" onclick="onShowErrorLog()" style="background:linear-gradient(135deg,#FF9F0A,#FF6B00);width:100%">📋 ดู Error Log</button>
       <button class="btn-primary" id="fps-run-btn" onclick="onMeasureFps()" style="background:linear-gradient(135deg,#5AC8FA,#0A84FF);width:100%;margin-top:8px">🎞️ วัดความลื่น (FPS)</button>
       <div id="fps-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
+      <button class="btn-primary" id="boot-log-btn" onclick="onShowBootLog()" style="background:linear-gradient(135deg,#64D2FF,#5E5CE6);width:100%;margin-top:8px">⏱️ เวลาเปิดแอพ</button>
+      <div id="boot-log-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
       <div id="hcheck-log-box" style="display:none;margin-top:10px;max-height:280px;overflow-y:auto;background:rgba(0,0,0,0.25);border-radius:8px;padding:8px;font-family:var(--mono);font-size:10px;line-height:1.5"></div>
     </div>
 
@@ -11519,7 +11521,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v450';
+const APP_VERSION = 'v451';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -24607,6 +24609,56 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     }).join('');
   };
 })();
+// v451: how long opening the app takes on this phone — the owner's "เปิดเร็วขึ้น เบาขึ้น" update starts by measuring
+// it. Each page load (a cold open) keeps one line, in seconds from the tap: the page had arrived (from the network or
+// the saved copy), the page was ready (DOMContentLoaded), sign-in was restored (Firebase's first auth callback), the
+// app came on screen (the loading screen starts to fade) and the data had arrived (_recordsLoadedFromFB). Last 10, on
+// this phone only (localStorage tt_boot_log), under Settings → สถานะระบบ → "เวลาเปิดแอพ". It only listens.
+(function(){
+  'use strict';
+  try {
+    var KEY = 'tt_boot_log', T0 = Date.now(), done = false, e = { t:T0 };
+    try { e.v = APP_VERSION; } catch(x){ e.v = '?'; }
+    var ms = function(){ return Math.round(performance.now()); };
+    var save = function(){
+      if(done) return; done = true;
+      try {
+        var n = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+        if(n){ e.html = Math.round(n.responseEnd); e.dcl = Math.round(n.domContentLoadedEventEnd) || undefined; }
+        var log = []; try { log = JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch(x){ log = []; }
+        log.unshift(e); localStorage.setItem(KEY, JSON.stringify(log.slice(0, 10)));
+      } catch(x){}
+    };
+    try {   // auth is the app's own (a const in an earlier script; unreachable if Firebase failed to load)
+      var off = auth.onAuthStateChanged(function(u){ if(e.auth == null){ e.auth = ms(); e.user = u ? 1 : 0; } try { if(off) off(); } catch(x){} });
+    } catch(x){}
+    (function poll(){
+      try { if(e.shown == null){ var o = document.getElementById('init-overlay'); if(!o || o.dataset.hiding === '1') e.shown = ms(); } } catch(x){}
+      try { if(e.data == null && _recordsLoadedFromFB === true) e.data = ms(); } catch(x){}
+      if(done) return;
+      if((e.shown != null && (e.data != null || e.user === 0)) || Date.now() - T0 > 30000) return save();
+      setTimeout(poll, 100);
+    })();
+    document.addEventListener('visibilitychange', function(){ if(document.hidden) save(); });   // left early: keep what there is
+    var sec = function(v){ return v == null ? '–' : (v / 1000).toFixed(1); };
+    window.rudyBootLog = function(){ try { return JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch(x){ return []; } };
+    window.rudyBootHtml = function(){
+      var log = window.rudyBootLog();
+      if(!log.length) return 'ยังไม่มีบันทึก — ปิดแอพให้สนิทแล้วเปิดใหม่สักครั้ง';
+      return '<div style="font-weight:700;color:var(--ink);margin-bottom:4px">เปิดแอพ ' + log.length + ' ครั้งล่าสุด (เครื่องนี้) · วินาทีนับจากแตะไอคอน</div>' +
+        log.map(function(x){
+          var when = ''; try { when = new Date(x.t).toLocaleString('th-TH', { timeZone:'Asia/Jerusalem', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }); } catch(y){}
+          return '<div style="font-variant-numeric:tabular-nums;margin-top:3px">' + when + ' · ' + String(x.v || '').replace(/[<>&"]/g, '') +
+            ' · หน้าโหลดมา ' + sec(x.html) + ' · พร้อม ' + sec(x.dcl) + ' · ล็อกอิน ' + (x.user === 0 ? 'ไม่ได้ล็อกอิน' : sec(x.auth)) +
+            ' · เห็นแอพ ' + sec(x.shown) + ' · ข้อมูลมา ' + sec(x.data) + '</div>';
+        }).join('');
+    };
+    window.onShowBootLog = function(){
+      var o = document.getElementById('boot-log-out'); if(!o) return;
+      var on = o.style.display === 'none'; o.style.display = on ? 'block' : 'none'; if(on) o.innerHTML = window.rudyBootHtml();
+    };
+  } catch(err){}
+})();
 // v370: "is a finger scrolling right now?" for the card-press rules (see "6. Card press" in the
 // CSS). html gets .rudy-scrolling from the first scroll event of a touch until the last finger
 // lifts; while it is set the :active press styles don't match, so a card under a scrolling finger
@@ -26096,13 +26148,14 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   var WARM = { home:1, history:1, stats:1, team:1, more:1 }, warmed = {}, warmT = 0;   // v408: every bottom tab (was Home / History)
   // v410: a page also shows what the app keeps in local storage (work / OT start, holidays, photos, notes, goals,
   // announcements…). Any write that changes a stored value — made here or synced from the cloud — makes every copy
-  // stale, so it is built again. The smoothness log (written after each swipe / tap) does not count.
+  // stale, so it is built again. The smoothness log (written after each swipe / tap) does not count, nor (v451) the
+  // open-time log (written once per open).
   var lsGen = 0;
   try {
     var LS = window.localStorage, lsSet = LS.setItem, lsRem = LS.removeItem;
     var lsOld = function(k){ try { return LS.getItem(k); } catch(e){ return undefined; } };
-    LS.setItem = function(k, v){ var o = lsOld(k), r = lsSet.apply(this, arguments); if(k !== 'tt_perf_log' && o !== String(v)) lsGen++; return r; };
-    LS.removeItem = function(k){ var o = lsOld(k), r = lsRem.apply(this, arguments); if(k !== 'tt_perf_log' && o !== null) lsGen++; return r; };
+    LS.setItem = function(k, v){ var o = lsOld(k), r = lsSet.apply(this, arguments); if(k !== 'tt_perf_log' && k !== 'tt_boot_log' && o !== String(v)) lsGen++; return r; };
+    LS.removeItem = function(k){ var o = lsOld(k), r = lsRem.apply(this, arguments); if(k !== 'tt_perf_log' && k !== 'tt_boot_log' && o !== null) lsGen++; return r; };
     window.addEventListener('cloudKeyChanged', function(){ lsGen++; });
   } catch(e){}
   function sig(id){
@@ -27122,7 +27175,7 @@ html body #page-settings .card.ios-grp.ios-ver #settings-app-version{ color:var(
       });
       // system status
       var hc = grp($('hcheck-card-section')); desc(hc);
-      act($('hcheck-run-btn')); act($('hcheck-log-btn')); act($('fps-run-btn'));
+      act($('hcheck-run-btn')); act($('hcheck-log-btn')); act($('fps-run-btn')); act($('boot-log-btn'));   // v451: + open times
       // sound (v390 made the switches)
       desc(card($('audio-btn')));
       // Firebase

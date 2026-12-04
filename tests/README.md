@@ -25,6 +25,7 @@ the team's iPhones, though it is still not iOS itself (no home-screen app, no iO
 | `ui/checkin.test.js` | the check-in/out buttons and slider: Israel time on a phone in another time zone, double taps, late at 06:05, a tap while loading, yesterday left open |
 | `ui/pages.test.js` | every page for admin and employee in two looks: no page error, sideways scroll, cut-off element or "undefined / NaN" text |
 | `ui/home-header.test.js` | the top of home: the date line says IST in winter and IDT in summer (also on the days the clocks change, and on a phone set to another zone); the live weather sky (iPhone look, dark) — drawn from the weather and the sun, stops on other pages / in the background / when switched off, survives a lost WebGL context, a still frame in battery saver; the still gradient where there is no WebGL |
+| `ui/boot-log.test.js` | the open-time log (v451): each page load keeps when the page arrived, was ready, sign-in answered, the app came on screen and the data arrived; newest first, last 10; kept if the app is left early; listed under Settings → สถานะระบบ → "เวลาเปิดแอพ" in Israel time |
 | `ui/update.test.js` | the app never reloads itself after a deploy: opened after one it just runs the new version; open while one lands it shows the "มีเวอร์ชันใหม่" banner, and tapping it loads the new version (a local web server with the real service worker) |
 
 Rules for new tests:
