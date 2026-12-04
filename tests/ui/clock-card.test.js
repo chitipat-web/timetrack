@@ -1,7 +1,8 @@
 // The home clock card and the pull-to-refresh note (v454 → v455). In the glass + sky look the card's texts are larger —
 // the date under the clock 14px (an older !important rule had kept it at 11px after v454 asked for 14px); in the iPhone
 // look that date stays hidden. A pull-to-refresh shows one "รีเฟรชแล้ว ✓" note at the top of the screen, never over the
-// check-in slider (the shared toast sits just above the tab bar), even though three pull-to-refresh handlers run.
+// check-in slider (the shared toast sits just above the tab bar), even though three pull-to-refresh handlers run, and
+// the note goes about 1.8 s after the last of them.
 'use strict';
 const { ok, section, finish, crash, launch, openApp, BROWSER, WORKER } = require('../lib/harness');
 
@@ -12,13 +13,31 @@ const card = p => p.evaluate(() => {
     return { fs: cs.fontSize, fw: cs.fontWeight, shown: r.height > 0, over: e.scrollWidth > e.clientWidth + 1 || r.right > innerWidth }; };
   return { date: g('.clock-date'), loc: g('.hq-clock-loc'), slide: g('#slide-label'), wide: document.documentElement.scrollWidth > innerWidth + 1 };
 });
-const note = p => p.evaluate(() => {
-  const d = document.getElementById('ptr-done'), s = document.getElementById('slide-action'), t = document.getElementById('toast');
-  const r = d && d.getBoundingClientRect(), sr = s && s.getBoundingClientRect();
-  return { n: document.querySelectorAll('#ptr-done').length, show: !!d && d.classList.contains('show'), text: d ? d.textContent : '',
-    top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null, slideTop: sr ? Math.round(sr.top) : null,
-    toast: t && /\bshow\b/.test(t.className) ? t.textContent : '' };
+// The note is recorded inside the page as it happens, not looked at a moment later: on a busy CI runner more than 1.8 s
+// once passed between a call and the look (meant to be 0.45 s), and the note had already gone. Each time it comes up:
+// how many notes there are, its text, and where it rests (offsetTop leaves out its slide-in) against the check-in
+// slider; when it goes (on the page's clock); and any shared toast saying "รีเฟรชแล้ว".
+const watchNote = p => p.evaluate(() => {
+  const rec = window.__ptrNote = { shows: [], calls: 0, at: null, hiddenAt: null, toasts: [] };   // calls: shown or re-shown (calls in one go count once)
+  let shown = false;
+  new MutationObserver(ms => {
+    const d = document.getElementById('ptr-done'), t = document.getElementById('toast'), s = document.getElementById('slide-action');
+    const hit = el => !!el && ms.some(m => { const e = m.target.nodeType === 1 ? m.target : m.target.parentNode;
+      return e === el || el.contains(e) || [...m.addedNodes].includes(el); });
+    if (hit(d)) {
+      if (d.classList.contains('show')) {
+        rec.calls++;
+        if (!shown) rec.shows.push({ n: document.querySelectorAll('#ptr-done').length, text: d.textContent, top: d.offsetTop,
+          bottom: d.offsetTop + d.offsetHeight, slideTop: s ? Math.round(s.getBoundingClientRect().top) : null });
+        shown = true;
+      } else if (shown) { shown = false; rec.hiddenAt = performance.now(); }
+    }
+    if (hit(t) && /\bshow\b/.test(t.className) && /รีเฟรชแล้ว/.test(t.textContent)) rec.toasts.push(t.textContent);
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
 });
+const noteGone = p => p.waitForFunction(() => window.__ptrNote.hiddenAt !== null, null, { timeout: 20000 }).catch(() => {});
+const noteRec = p => p.evaluate(() => window.__ptrNote);
+const atTop = s => s.n === 1 && s.text === 'รีเฟรชแล้ว ✓' && s.top >= 0 && s.bottom < s.slideTop;
 
 let b;
 (async () => {
@@ -43,27 +62,33 @@ let b;
   section('the pull-to-refresh note');
   {
     const { ctx, p, errors } = await openApp(b, { user: WORKER, time: AT, storage: GLASS, settle: 2500 });
-    await p.evaluate(() => { rudyRefreshDone(); rudyRefreshDone(); });
-    await p.waitForTimeout(450);
-    let n = await note(p);
-    ok(n.n === 1 && n.show && n.text === 'รีเฟรชแล้ว ✓' && n.top >= 0 && n.bottom < n.slideTop && !n.toast,
-      `one note, at the top — above the check-in slider; the shared toast stays quiet ${JSON.stringify(n)}`);
-    await p.waitForTimeout(1800);
-    ok(!(await note(p)).show, 'it goes away after about 2 s');
+    await watchNote(p);
+    // `at` is read just before the calls: reading the page's (Playwright) clock also brings it up to date, so the note's
+    // 1.8 s timer counts from the same moment (a timer set on a clock not read for a while would start a little early).
+    await p.evaluate(() => { window.__ptrNote.at = performance.now(); rudyRefreshDone(); rudyRefreshDone(); });
+    let r = await noteRec(p);
+    ok(r.shows.length === 1 && atTop(r.shows[0]) && !r.toasts.length,
+      `one note, at the top — above the check-in slider; the shared toast stays quiet ${JSON.stringify(r)}`);
+    await noteGone(p);
+    r = await noteRec(p);
+    const gone = r.hiddenAt === null ? null : Math.round(r.hiddenAt - r.at);
+    ok(gone >= 1700 && gone < 10000, `it goes away about 1.8 s after the call (${gone} ms on the page's clock)`);
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }
   if (BROWSER === 'chromium') {   // a real pull with a finger (Chromium's touch input); WebKit here has none
     const { ctx, p, errors } = await openApp(b, { user: WORKER, time: AT, storage: GLASS, settle: 2500 });
+    await watchNote(p);
     const cdp = await ctx.newCDPSession(p);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y }] });
     await touch('touchStart', 110);
     for (const y of [130, 160, 200, 240, 280, 320]) { await touch('touchMove', y); await p.waitForTimeout(30); }
     await touch('touchEnd', 320);
-    await p.waitForTimeout(1500);   // the handlers report after 0.8 and 1.1 s
-    const n = await note(p);
-    ok(n.n === 1 && n.show && n.bottom < n.slideTop && !/รีเฟรชแล้ว/.test(n.toast), `a real pull: one "รีเฟรชแล้ว ✓" at the top, none over the slider ${JSON.stringify(n)}`);
+    await noteGone(p);   // the handlers report 0.8 and 1.1 s after the finger lifts; the note goes 1.8 s after the last
+    const r = Object.assign({ notes: await p.evaluate(() => document.querySelectorAll('#ptr-done').length) }, await noteRec(p));
+    ok(r.shows.length >= 1 && r.shows.every(atTop) && r.notes === 1 && !r.toasts.length && r.hiddenAt !== null,
+      `a real pull: one "รีเฟรชแล้ว ✓" at the top, none over the slider, then gone ${JSON.stringify(r)}`);
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }
