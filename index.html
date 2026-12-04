@@ -11571,7 +11571,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v453';
+const APP_VERSION = 'v454';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -27959,6 +27959,30 @@ body.lg.lg.lg.sky:is([data-sky="day"],[data-sky="dawn"],[data-sky="dusk"]) .sect
   #rpt-ov .rpt-calc{ margin-top:6px; font-size:10px; } #rpt-ov .rpt-calc small{ font-size:9.5px; }
   #rpt-ov tr{ break-inside:avoid; }
   #rpt-ov, #rpt-ov *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+}
+</style>
+<style id="clock-readability-v454">
+/* Improve the main clock card without changing the team theme or clock controls. */
+#page-home #clock-hero :is(.hq-clock-loc, .clock-date, #place-hint) {
+  font-size:14px;
+  font-weight:600;
+  line-height:1.5;
+}
+#page-home #clock-hero .hq-clock-loc { min-width:0; }
+#page-home #clock-hero .hq-face-btn { flex-shrink:0; }
+#page-home #clock-hero #slide-label { font-size:16px; font-weight:700; }
+body:not(.corp) #page-home #clock-hero :is(.hq-clock-loc, .clock-date, #place-hint) { color:#243653; }
+body.dark:not(.corp) #page-home #clock-hero {
+  background:linear-gradient(155deg, rgba(32,45,73,.95), rgba(21,32,55,.92)) !important;
+}
+body.dark:not(.corp) #page-home #clock-hero :is(.hq-clock-loc, .clock-date, #place-hint, #slide-label) {
+  color:#f2f6ff;
+}
+body.dark:not(.corp) #page-home #clock-hero #slide-action {
+  background:rgba(15,25,46,.78);
+}
+body:not(.corp) #page-home #clock-hero #place-switch .place-opt.pack.active :is(.place-lbl, .place-ic) {
+  color:#342006;
 }
 </style>
 </body>
