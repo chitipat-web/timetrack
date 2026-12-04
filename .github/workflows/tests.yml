@@ -38,10 +38,20 @@ jobs:
           node-version: '22'
 
       - name: Install Playwright + ${{ matrix.browser }} (pinned, outside the repo) and a Thai font
+        timeout-minutes: 18
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock --no-audit --no-fund "$PLAYWRIGHT"
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
-          sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf
+          # The browser's system packages and download now and then hang on GitHub's machines (twice in two days, each
+          # until the job's 30-minute limit); one try normally takes 30–90 s — so a try is cut off after 5 minutes and
+          # made again (3 tries), the package database repaired in between.
+          ok=0
+          for i in 1 2 3; do
+            if timeout -k 20 300 "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}; then ok=1; break; fi
+            echo "::warning::Playwright install try $i failed or hung — trying again"
+            sudo dpkg --configure -a || true
+          done
+          [ "$ok" = 1 ]
+          timeout -k 20 300 sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf || { sudo dpkg --configure -a || true; sudo apt-get install -y --no-install-recommends fonts-tlwg-loma-otf; }
 
       - name: Tests (${{ matrix.browser }})
         working-directory: scripts
