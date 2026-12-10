@@ -7,7 +7,9 @@
 //  · any topic may be asked (the "work only" rule is gone); an employee's data is still only their own;
 //  · the conversation goes along as real turns: up to 12 earlier answered turns, whole, never a failed or empty one,
 //    never the action tags; kept 6 hours since the last message (was 2), then forgotten;
-//  · questions that need working out get more thinking on the newest model.
+//  · questions that need working out get more thinking on the newest model;
+//  · (v464) while no words have come the wait is counted on screen and a switch to Flash-Lite is said; an answer cut off
+//    halfway stays on screen with a note (not remembered); a dropped connection is said in Thai.
 'use strict';
 const { ok, section, finish, crash, launch, openApp, WORKER, ADMIN, WORKER2, monthRecords } = require('../lib/harness');
 
@@ -171,6 +173,67 @@ let b;
     ok(/Test Three\|this week 2026-12-06 to 2026-12-12 \(so far\)\|4 days, card 35 ชม. 20 นาที/.test(sys) && /สมชาย <b>ทดลอง<\/b>\|this week .*\|5 days/.test(sys),
       'everyone\'s week is there');
     ok(sys.includes(WORKER2.name) && /The asker is the admin/.test(sys), 'the team\'s data is there for the admin');
+    ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+    await ctx.close();
+  }
+
+  section('waiting and failing (v464): the wait is counted, a cut-off answer stays, a dropped connection is said in Thai');
+  {
+    const { ctx, p, errors } = await openApp(b, { user: WORKER, records: RECS, time: AT, storage: KEY, settle: 2500 });
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
+    const sse = parts => parts.map(d => 'data: ' + JSON.stringify(d) + '\r\n\r\n').join('');
+    let mode = 'slow';
+    const seen = [];
+    await ctx.route(/generativelanguage\.googleapis\.com/, async route => {
+      const req = route.request(), url = req.url();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (!/:streamGenerateContent\b/.test(url)) return route.abort();
+      seen.push(url.replace(/\?.*/, '').split('/').pop());
+      if (mode === 'drop') return route.abort('failed');
+      if (mode === 'busy' && /gemini-3\.8-flash:/.test(url)) return route.fulfill({ status: 503, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify({ error: { code: 503, message: 'The model is overloaded.', status: 'UNAVAILABLE' } }) });
+      if (mode === 'cut') return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': 'text/event-stream' }, cors),
+        body: sse([{ candidates: [{ content: { role: 'model', parts: [{ text: 'ครึ่งแรกของคำตอบ' }] } }] }, { error: { code: 500, message: 'Internal error' } }]) });
+      await new Promise(r => setTimeout(r, 7000));   // slow: the first words after 7 s
+      return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': 'text/event-stream' }, cors),
+        body: sse([{ candidates: [{ content: { role: 'model', parts: [{ text: 'ตอบช้าแต่มา' }] } }] }]) });
+    });
+    await p.evaluate(() => openAIModal());
+    const thinking = () => p.evaluate(() => { const t = document.querySelector('#ai-cmd-result .ai-thinking'); return t ? t.textContent : null; });
+    const start = q => p.evaluate(q => { const i = document.getElementById('ai-cmd-input'); i.value = q; window.__done = false; aiCommandSubmit().finally(() => { window.__done = true; }); }, q);
+    const done = () => p.waitForFunction(() => window.__done === true, null, { timeout: 60000 });
+
+    await start('ช้าๆ');
+    await p.waitForTimeout(2500);
+    const t2 = await thinking();
+    await p.waitForTimeout(4000);
+    const t6 = await thinking();
+    await done();
+    ok(t2 !== null && !/วิ/.test(t2) && /\d+ วิ$/.test(String(t6).trim()) && +String(t6).match(/(\d+) วิ/)[1] >= 5,
+      `the wait is counted from 5 s ("${(t2 || '').trim()}" → "${(t6 || '').trim()}")`);
+    ok((await answerOnScreen(p)).includes('ตอบช้าแต่มา'), 'then the answer shows');
+
+    mode = 'busy'; seen.length = 0;
+    await start('รุ่นหลักไม่ว่าง');
+    await p.waitForTimeout(6500);
+    const tb = await thinking();
+    await done();
+    ok(seen[0] === 'gemini-3.8-flash:streamGenerateContent' && seen[1] === 'gemini-3.5-flash-lite:streamGenerateContent' && /ใช้รุ่นเร็วแทน/.test(tb || ''),
+      `the newest Flash busy → the same question to Flash-Lite, and the wait says so ("${(tb || '').trim()}")`);
+    await p.evaluate(() => localStorage.removeItem('rudy_ai_lite_until'));
+
+    mode = 'cut';
+    await start('ตัดกลางทาง');
+    await done();
+    const cut = flat(await answerOnScreen(p));
+    ok(cut.includes('ครึ่งแรกของคำตอบ') && cut.includes('คำตอบขาดหายกลางทาง'), 'an answer cut off halfway stays on screen, with a note — ' + cut.slice(0, 80));
+    const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('rudy_aichat_u2') || 'null').turns.slice(-1)[0]);
+    ok(kept && kept.q === 'ตัดกลางทาง' && !kept.ok, 'it is not remembered as an answer');
+
+    mode = 'drop';
+    await start('เน็ตหลุด');
+    await done();
+    const drop = flat(await answerOnScreen(p));
+    ok(/เน็ตหลุดระหว่างรอคำตอบ/.test(drop), 'a dropped connection is said in Thai — ' + drop.slice(0, 80));
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }

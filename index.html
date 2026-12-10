@@ -8231,11 +8231,21 @@ async function aiCommandSubmit(auto){
   const _m = document.getElementById('ai-modal'); if(_m) _m.classList.add('ai-busy');   // v286 glow while thinking
   const box = admin ? 'white-space:pre-wrap;background:var(--surface);padding:10px;border-radius:10px;color:var(--ink)' : 'white-space:pre-wrap';
   const show = t => { resultEl.innerHTML = '<div style="'+box+'">'+escHtml(t)+'</div>'; };
+  let tick = 0, streamed = false;
   try{
     if(!s) s = _aiStart(cmd, null);
     _aiCur = s;
+    // v464: until the first words come, the wait is counted on screen (from 5 s) and a switch to Flash-Lite (the newest
+    // Flash silent, busy or out of quota: _aiSmartUnavailable) is said — the sheet no longer looks stuck while it waits
+    { const t0 = Date.now(), m0 = s.model, st = s;
+      tick = setInterval(() => {
+        const th = resultEl.querySelector('.ai-thinking'), sec = Math.floor((Date.now() - t0) / 1000);
+        if(gen !== _aiGen || !th || !th.lastChild || th.lastChild.nodeType !== 3){ clearInterval(tick); return; }
+        th.lastChild.textContent = ' AI กำลังคิด…' + (sec >= 5 ? ' ' + sec + ' วิ' : '') + (st.model !== m0 ? ' · ใช้รุ่นเร็วแทน' : '');
+      }, 1000); }
     // the answer appears as it arrives; v293 speaks it and the robot (v372) shows it from 'rudy-ai-text'
     const out = await s.follow(t => { if(gen !== _aiGen) return; show(t); _aiEmit({ text:t, done:false }); });
+    streamed = true;
     if(gen !== _aiGen) return;
     if(out.call){ await aiHandleIntent(_aiCallIntent(out.call), cmd, resultEl); return; }   // admin edit/add/delete: checked + confirmed there
     show(out.text);
@@ -8246,8 +8256,15 @@ async function aiCommandSubmit(auto){
     _aiShowActs();   // v374
   }catch(e){
     if(gen !== _aiGen || (e && e.message === 'SUPERSEDED')) return;   // replaced by a newer question
+    // v464: words had come before it broke off (the connection dropped, or no more came for 30 s) — they stay on screen,
+    // with a note, instead of being replaced by the error. Not remembered as an answer (the chat keeps it dimmed).
+    if(!streamed && s && s.vis){
+      resultEl.innerHTML = '<div style="'+box+'">'+escHtml(s.vis)+'</div><div style="color:var(--yellow);margin-top:8px">⚠️ คำตอบขาดหายกลางทาง (เน็ตหลุด หรือ AI หยุดตอบ) ลองถามใหม่อีกครั้ง</div>';
+      return;
+    }
     _aiShowError(e, resultEl, !!auto);
   } finally {
+    clearInterval(tick);
     if(_aiCur === s) _aiCur = null;
     if(gen === _aiGen && _m) _m.classList.remove('ai-busy');
   }
@@ -8272,7 +8289,9 @@ function _aiShowError(e, resultEl, wasAuto){
     return;
   }
   const is429=(e&&e.status===429)||/quota|exceeded|rate.?limit|resource_exhausted|retry in/i.test(msg);
-  if(!is429){ resultEl.innerHTML='<div style="color:var(--red)">❌ '+escHtml(msg)+'</div>'; return; }
+  // v464: a dropped connection comes in the browser's own English ("Load failed" on the iPhone) — said in Thai
+  const net=/^(Load failed|Failed to fetch|NetworkError|The network connection was lost|Network error|Could not connect)/i.test(msg);
+  if(!is429){ resultEl.innerHTML='<div style="color:var(--red)">❌ '+(net?'📶 เน็ตหลุดระหว่างรอคำตอบ ลองใหม่อีกครั้ง':escHtml(msg))+'</div>'; return; }
   // v248: daily-cap 429 — no retry can help until the free quota resets
   // (midnight Pacific ≈ 10:00 เวลาอิสราเอล), so say that instead of counting down.
   if(/per.?day|daily/i.test(msg)){
@@ -10701,7 +10720,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v463';
+const APP_VERSION = 'v464';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
