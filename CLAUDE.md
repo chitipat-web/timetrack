@@ -125,7 +125,7 @@ RUDY คือแอปพลิเคชัน HR และระบบลง�
 ### Service Worker
 
 - ต้อง bypass โดเมน API ที่บรรทัดแรกสุดของ fetch handler ก่อนเช็ค method
-- Bypass list: `generativelanguage`, `firebaseinstallations`, `fcm`, `web.push.apple.com`, `identitytoolkit`, `securetoken`
+- Bypass list: `generativelanguage`, `firebaseinstallations`, `fcm`, `web.push.apple.com`, `identitytoolkit`, `securetoken`, `apis.google.com` (v465)
 - `version.json` ตั้งเป็น network-only ห้าม cache
 - SW registration ห่อด้วย try/catch
 
