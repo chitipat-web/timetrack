@@ -8237,6 +8237,13 @@ function _aiReportMonth(cmd){
   const m=first||last||summary;
   return m?(m[1]==='เดือนนี้'?0:-1):null;
 }
+// A short month-only follow-up is local only after the preceding local report answer.
+function _aiReportFollowup(cmd){
+  const q=cmd.replace(/\s+/g,'').replace(/[?？]+$/,'').replace(/(?:ครับ|คะ|ค่ะ|นะ)+$/,'');
+  const m=q.match(/^(?:แล้ว(เดือนนี้|เดือนที่แล้ว|เดือนก่อน)(?:ล่ะ|ละ)?|(เดือนนี้|เดือนที่แล้ว|เดือนก่อน)(?:ล่ะ|ละ))$/);
+  return m?((m[1]||m[2])==='เดือนนี้'?0:-1):null;
+}
+let _aiLastDirectReport=null;
 function _aiReportAnswer(uid,offset){
   const w=_ilWall(), d=new Date(w.getFullYear(),w.getMonth()+offset,1,12);
   const year=d.getFullYear(), month=d.getMonth(), rows=_reportMonthRows(uid,year,month), pc=getPayCfg(year,month,uid);
@@ -8276,12 +8283,18 @@ async function aiCommandSubmit(auto){
   const show = t => { resultEl.innerHTML = '<div style="'+box+'">'+escHtml(t)+'</div>'; };
   let tick = 0, streamed = false;
   try{
-    const reportMonth = s ? null : _aiReportMonth(cmd);
+    let reportMonth = s ? null : _aiReportMonth(cmd);
+    const prev = _aiHist.turns[_aiHist.turns.length-1], lastReport = _aiLastDirectReport;
+    _aiLastDirectReport = null;
+    if(!s && reportMonth===null && lastReport && lastReport.uid===curUser.id && prev &&
+      prev.q===lastReport.q && prev.a===lastReport.a) reportMonth = _aiReportFollowup(cmd);
     if(reportMonth !== null){
       if(_aiNotReady()){ show('ยังโหลดข้อมูลลงเวลาไม่เสร็จ ลองถามใหม่อีกครั้งค่ะ'); return; }
       const answer = _aiReportAnswer(curUser.id,reportMonth);
       show(answer);
-      _aiHist.turns.push({q:cmd.slice(0,600), a:answer});
+      const entry = {q:cmd.slice(0,600), a:answer};
+      _aiLastDirectReport = {uid:curUser.id,...entry};
+      _aiHist.turns.push(entry);
       if(_aiHist.turns.length>12) _aiHist.turns.shift();
       _aiEmit({ text:answer, done:true });
       return;
@@ -10773,7 +10786,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v466';
+const APP_VERSION = 'v467';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).

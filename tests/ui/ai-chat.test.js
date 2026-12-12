@@ -129,6 +129,8 @@ let b;
     await p.evaluate(() => { _recordsLoadedFromFB = true; });
     const cur = await compare('เดือนนี้ฉันทำ OT เท่าไหร่', 11, 'ธันวาคม 2569');
     ok(cur[2] > 0 && cur[2] !== 777, 'report recalculates OT instead of using the stale stored value');
+    await compare('แล้วเดือนที่แล้วล่ะคะ?', 10, 'พฤศจิกายน 2569');
+    await compare('เดือนนี้ล่ะ', 11, 'ธันวาคม 2569');
     await compare('ฉันทำงานกี่ชั่วโมงเดือนที่แล้วคะ?', 10, 'พฤศจิกายน 2569');
     ok(calls.length === 0, 'monthly report questions send no Gemini request');
     await p.evaluate(() => { _recordsLoadedFromFB = false; });
@@ -139,6 +141,9 @@ let b;
     ok((await answerOnScreen(p)).includes('ยังไม่มีรายการที่ลงเวลาเข้าและออกครบ') && calls.length === 0, 'no closed sessions is reported explicitly');
     await ask(p, 'เดือนนี้ใคร OT เยอะสุด');
     ok(calls.length === 1 && (await answerOnScreen(p)).includes('คำตอบจำลองจาก Gemini'), 'non-self question stays on the previously existing chat route');
+    await p.evaluate(() => aiNewChat());
+    await ask(p, 'แล้วเดือนที่แล้วล่ะ');
+    ok(calls.length === 2 && (await answerOnScreen(p)).includes('คำตอบจำลองจาก Gemini'), 'a fresh chat does not assume a report');
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }
