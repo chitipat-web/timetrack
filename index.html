@@ -7371,6 +7371,21 @@ function exportCSV(){
   setTimeout(function(){ URL.revokeObjectURL(url); },60000);showToast('✅ Export CSV สำเร็จ','success');   // v361: revoke later (as XLSX does) — iOS WebKit reads the blob after click(); revoking at once failed the download (WebKit bug 211234)
 }
 
+// Shared report math for a month and its closed sessions. The chat reads these same inputs.
+function _reportMonthRows(empId,year,month){
+  const byDate={};
+  records.forEach(r=>{
+    const [y,m]=(r.date||'').split('-').map(Number);
+    if(r.empId===empId&&y===year&&m===month+1) (byDate[r.date]||(byDate[r.date]=[])).push(r);
+  });
+  return byDate;
+}
+function _reportDayMinutes(empId,date,rows,pc){
+  const done=rows.filter(r=>r.checkIn&&r.checkOut);
+  const d=done.length?_dayPaidMin(date,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(empId,date)):null;
+  const paid=d?d.min:0;
+  return {raw:d?d.raw:0,paid,ot:Math.max(0,paid-pc.otAfter*60)};
+}
 function exportPDF(empId, ym){
   // v440: an admin / sub-admin first picks whose report (the "ผู้ตรวจสอบ" checks and signs teammates' sheets);
   // everyone else gets their own. A teammate's paid hours use the app's default pay formula and no salary lines.
@@ -7383,8 +7398,7 @@ function exportPDF(empId, ym){
   if(empId==null && typeof canView==='function' && canView() && staff.length>1){ showReportPicker(staff, year, month); return; }
   const emp=(empId!=null && staff.find(e=>e.id===empId)) || curUser, self=emp.id===curUser.id;
   const mons=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  const mr=records.filter(r=>{const[y,m]=r.date.split('-').map(Number);return r.empId===emp.id&&y===year&&m===month+1});
-  const byDate={};mr.forEach(r=>{if(!byDate[r.date])byDate[r.date]=[];byDate[r.date].push(r)});
+  const byDate=_reportMonthRows(emp.id,year,month);
   const days=Object.keys(byDate).length;
   const lateCount=Object.values(byDate).filter(rs=>rs.some(r=>r.isLate)).length;
   const sal=self?getSalInput(month,year):'';   // v440: a teammate's salary is not on this phone
@@ -7412,9 +7426,8 @@ function exportPDF(empId, ym){
     const dw=new Date(ds+'T12:00:00').getDay(), day=`${d} ${DN[dw]}`;
     const rs=(byDate[ds]||[]).slice().sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
     if(rs.length){
-      const done=rs.filter(r=>r.checkIn&&r.checkOut);
-      let pm=0; try{ const dd=done.length?_dayPaidMin(ds,done.map(r=>[_tm(r.checkIn),_tm(r.checkOut)]),pc,_isPackDay(emp.id,ds)):null; if(dd){ pm=dd.min; rawT+=dd.raw; } }catch(e){}
-      const om=Math.max(0,pm-T), late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
+      let pm=0,om=0; try{ const t=_reportDayMinutes(emp.id,ds,rs,pc); pm=t.paid; om=t.ot; rawT+=t.raw; }catch(e){}
+      const late=rs.some(r=>r.isLate), out=rs[rs.length-1].checkOut;
       paidT+=pm; otT+=om; o125+=Math.min(om,120); o150+=Math.max(om-120,0);
       const note=[late?'<span class="late">สาย</span>':'', out?'':(ds===today?'กำลังทำงาน':'ยังไม่ออก')].filter(Boolean).join(' · ');
       rows.push(`<tr><td>${day}</td><td>${rs[0].checkIn||'—'}</td><td>${out||'—'}</td><td class="n">${HM(pm)}</td><td class="n">${om?HM(om):'—'}</td><td class="note">${note}</td></tr>`);
@@ -8212,6 +8225,36 @@ function openAIModal(){
   const m=document.getElementById('ai-modal'); if(m) m.classList.add('open');
   const i=document.getElementById('ai-cmd-input'); if(i) setTimeout(()=>{ try{ i.focus(); }catch(e){} },120);
 }
+// Only explicit, self-only typed monthly total questions. Comparisons, named people, dates and edit commands still use the normal route.
+function _aiReportMonth(cmd){
+  const q=cmd.toLowerCase().replace(/\s+/g,'').replace(/[?？]+$/,'').replace(/(?:ครับ|คะ|ค่ะ|นะ)+$/,'');
+  const period='(เดือนนี้|เดือนที่แล้ว|เดือนก่อน)', self='(?:ฉัน|ผม|เรา)?';
+  const metric='(?:ทำงาน|ชั่วโมงทำงาน|ชั่วโมงงาน|เวลาทำงาน|ชั่วโมงคิดเงิน|ชม\\.คิดเงิน|ชั่วโมงตามบัตร|ชม\\.ตามบัตร|ทำot|ot|ทำโอที|โอที|ทำงานล่วงเวลา|ล่วงเวลา)';
+  const amount='(?:กี่ชั่วโมง|กี่ชม\\.?|เท่าไหร่|เท่าไร|เท่าใด)';
+  const first=q.match(new RegExp('^'+period+self+metric+amount+'$'));
+  const last=q.match(new RegExp('^'+self+metric+amount+period+'$'));
+  const summary=q.match(new RegExp('^(?:ขอ|ช่วย)?สรุป(?:ชั่วโมงทำงาน|ชั่วโมงงาน|เวลาทำงาน)(?:กับ|และ)?(?:ot|โอที)?(?:ของฉัน|ของผม)?'+period+'$'));
+  const m=first||last||summary;
+  return m?(m[1]==='เดือนนี้'?0:-1):null;
+}
+function _aiReportAnswer(uid,offset){
+  const w=_ilWall(), d=new Date(w.getFullYear(),w.getMonth()+offset,1,12);
+  const year=d.getFullYear(), month=d.getMonth(), rows=_reportMonthRows(uid,year,month), pc=getPayCfg(year,month,uid);
+  const totals={raw:0,paid:0,ot:0};
+  let closed=0;
+  for(let i=1,n=new Date(year,month+1,0).getDate();i<=n;i++){
+    const ds=_ymdLocal(new Date(year,month,i,12)), rs=rows[ds];
+    if(!rs||!rs.some(r=>r.checkIn&&r.checkOut)) continue;
+    const day=_reportDayMinutes(uid,ds,rs,pc); closed++;
+    for(const k of Object.keys(totals)) totals[k]+=day[k];
+  }
+  const label=d.toLocaleDateString('th-TH',{month:'long'})+' '+(year+543);
+  if(!closed) return 'รายงาน '+label+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ';
+  return 'ตามรายงานเวลาทำงาน '+label+' (เฉพาะรอบที่ลงเวลาออกแล้ว)\n'
+    +'• เวลาตามบัตร: '+fmtHMt(totals.raw)+'\n'
+    +'• เวลาที่คิดค่าแรง: '+fmtHMt(totals.paid)+'\n'
+    +'• OT: '+fmtHMt(totals.ot)+' (รวมอยู่ในเวลาที่คิดค่าแรงแล้ว)';
+}
 let _aiRetryTimer=null;
 async function aiCommandSubmit(auto){
   if(!curUser){ return; }
@@ -8233,6 +8276,16 @@ async function aiCommandSubmit(auto){
   const show = t => { resultEl.innerHTML = '<div style="'+box+'">'+escHtml(t)+'</div>'; };
   let tick = 0, streamed = false;
   try{
+    const reportMonth = s ? null : _aiReportMonth(cmd);
+    if(reportMonth !== null){
+      if(_aiNotReady()){ show('ยังโหลดข้อมูลลงเวลาไม่เสร็จ ลองถามใหม่อีกครั้งค่ะ'); return; }
+      const answer = _aiReportAnswer(curUser.id,reportMonth);
+      show(answer);
+      _aiHist.turns.push({q:cmd.slice(0,600), a:answer});
+      if(_aiHist.turns.length>12) _aiHist.turns.shift();
+      _aiEmit({ text:answer, done:true });
+      return;
+    }
     if(!s) s = _aiStart(cmd, null);
     _aiCur = s;
     // v464: until the first words come, the wait is counted on screen (from 5 s) and a switch to Flash-Lite (the newest
@@ -10720,7 +10773,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v465';
+const APP_VERSION = 'v466';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
