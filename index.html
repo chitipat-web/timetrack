@@ -10818,7 +10818,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v469';
+const APP_VERSION = 'v470';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -19213,7 +19213,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       buildScene();
       var wx = readWx() || {};
       var kind = window.__skyForceWx || wxKind(wx.code);
-      var key = ph+'|'+kind; if(key === sceneKey) return; sceneKey = key;
+      var key = ph+'|'+kind+'|'+(skyOn()?'weather':'glass'); if(key === sceneKey) return; sceneKey = key;
       var night = ph === 'night', low = ph === 'dawn' || ph === 'dusk';
       var cloud = CLOUD_AMT[kind] || 0, clear = 1 - cloud;
       function op(n, v){ n.style.opacity = String(Math.max(0, Math.min(1, v))); }
@@ -19258,7 +19258,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       '#endif',
       'uniform vec2 uRes; uniform float uTime;',
       'uniform vec3 uTop,uMid,uBot,uLit,uShade,uSunCol;',
-      'uniform float uCover,uCloudA,uSun,uStars,uMoon,uPhase,uMoonR,uRain;',
+      'uniform float uCover,uCloudA,uSun,uStars,uMoon,uPhase,uMoonR,uRain,uWeatherLook;',
       'uniform vec2 uSunPos,uMoonPos;',
       'float hash(vec2 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*(p.x+p.y));}',
       'float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);',
@@ -19271,14 +19271,15 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       '#endif',
       '// one cloud layer: returns premultiplied colour (rgb) + coverage (a)',
       'vec4 cloudLayer(vec2 p, float sc, float spd, float th, vec2 sunP, float shadows){',
-      ' vec2 q=p*sc+vec2(uTime*spd,0.);',
+      ' // The legacy weather look uses broader cloud banks and keeps the scale and drift of each layer.',
+      ' vec2 q=p*vec2(1.,1.+.28*uWeatherLook)*sc+vec2(uTime*spd,0.);',
       ' vec2 wq=q+.9*vec2(fbm3(q*.6+3.1+uTime*.01),fbm3(q*.6+7.4));',
       '#ifdef ULTRA',
       ' float n=fbm6(wq);',
       '#else',
       ' float n=fbm5(wq);',
       '#endif',
-      ' float d=smoothstep(th,th+.07,n);',
+      ' float d=smoothstep(th,th+mix(.07,.053,uWeatherLook),n);',
       ' if(d<.002) return vec4(0.);',
       ' // self-shadowing: march a few steps toward the sun through the density field',
       ' vec2 dir=normalize(sunP-p+vec2(1e-4))*.07;',
@@ -19293,11 +19294,11 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       '#endif',
       ' // flat, darker cloud bases',
       ' float base=smoothstep(th,th+.3,fbm3(wq+vec2(0.,.12)));',
-      ' light*=mix(.72,1.,base);',
+      ' light*=mix(mix(.72,.55,uWeatherLook),1.,base);',
       ' vec3 col=mix(uShade,uLit,light);',
       ' // silver lining on thin edges near the sun',
       ' float edge=d*(1.-d)*4.;',
-      ' col+=uSunCol*uSun*edge*.55*exp(-length(p-sunP)*1.8);',
+      ' col+=uSunCol*uSun*edge*mix(.55,.30,uWeatherLook)*exp(-length(p-sunP)*mix(1.8,2.7,uWeatherLook));',
       ' col+=uSunCol*uSun*.12*exp(-length(p-sunP)*2.5);',
       ' return vec4(col*d,d);',
       '}',
@@ -19326,7 +19327,9 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       ' if(uMoon>0.){ sky+=vec3(.75,.8,1.)*uMoon*.22*exp(-(md-1.)*1.2)*smoothstep(.94,1.04,md); }',
       ' // sun: disc, bloom, wide glare and a faint halo ring',
       ' vec2 sp=vec2(uSunPos.x*asp,uSunPos.y); float d=length(p-sp);',
-      ' sky+=uSunCol*uSun*(exp(-d*2.6)*.30+exp(-d*9.)*.45+exp(-d*28.)*.6+smoothstep(.028,.02,d)*.9+exp(-abs(d-.22)*45.)*.04);',
+      ' float glare=exp(-d*2.6)*.30+exp(-d*9.)*.45+exp(-d*28.)*.6+smoothstep(.028,.02,d)*.9+exp(-abs(d-.22)*45.)*.04;',
+      ' float naturalGlare=exp(-d*5.)*.12+exp(-d*16.)*.27+exp(-d*36.)*.55+(1.-smoothstep(.008,.013,d))*.9;',
+      ' sky+=uSunCol*uSun*mix(glare,naturalGlare,uWeatherLook);',
       ' // clouds: far (small, slow) → mid → near (big, faster), composited back to front',
       ' float fadeLow=smoothstep(.05,.6,uv.y);',
       ' float cov=uCover;',
@@ -19571,7 +19574,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
         var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
         var loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-        ['uRes','uTime','uTop','uMid','uBot','uLit','uShade','uSunCol','uCover','uCloudA','uSun','uStars','uMoon','uPhase','uMoonR','uRain','uSunPos','uMoonPos']
+        ['uRes','uTime','uTop','uMid','uBot','uLit','uShade','uSunCol','uCover','uCloudA','uSun','uStars','uMoon','uPhase','uMoonR','uRain','uSunPos','uMoonPos','uWeatherLook']
           .forEach(function(n){ GL.u[n] = gl.getUniformLocation(pr, n); });
         cvs.addEventListener('webglcontextlost', function(e){ e.preventDefault(); glKill('context lost'); glRevive(); });
         GL.gl = gl; GL.cvs = cvs; GL.cw = GL.ch = 0; GL.prog = pr; GL.ok = true; GL.t0 = performance.now(); GL.pz = 0;   // v377: cw/ch = this canvas's size (a rebuilt canvas starts unsized)
@@ -19634,7 +19637,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       gl.uniform3fv(u.uLit, st.lit); gl.uniform3fv(u.uShade, st.shade); gl.uniform3fv(u.uSunCol, st.sunCol);
       gl.uniform1f(u.uCover, st.cover); gl.uniform1f(u.uCloudA, st.cloudA); gl.uniform1f(u.uSun, st.sun);
       gl.uniform1f(u.uStars, st.stars); gl.uniform1f(u.uMoon, st.moon); gl.uniform1f(u.uPhase, st.phase);
-      gl.uniform1f(u.uMoonR, 25/H); gl.uniform1f(u.uRain, st.rain);
+      gl.uniform1f(u.uMoonR, 25/H); gl.uniform1f(u.uRain, st.rain); gl.uniform1f(u.uWeatherLook, st.weatherLook);
       gl.uniform2f(u.uSunPos, st.sunPos[0], st.sunPos[1]);
       gl.uniform2f(u.uMoonPos, (W-22-25)/W, 1-(safe+14+25)/H);   // same spot as the CSS moon
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -19679,8 +19682,9 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       var wet = kind === 'rain' || kind === 'storm', grey = wet || kind === 'overcast';
       // owner's choice: clouds always present (cover ≥ .36), heavier with real weather
       var COVER = { clear:.36, few:.42, cloudy:.56, overcast:.8, fog:.6, rain:.86, storm:.9 };
-      var lit = night ? [.42,.46,.58] : wet ? [.66,.74,.86] : grey ? [.78,.8,.84] : low ? (ph === 'dusk' ? [1,.78,.62] : [1,.84,.8]) : [1,1,1];
-      var shade = night ? [.12,.14,.22] : wet ? [.24,.31,.45] : grey ? [.4,.43,.5] : low ? [.4,.3,.44] : [.52,.62,.78];
+      var weatherLook = skyOn() ? 1 : 0;
+      var lit = night ? [.42,.46,.58] : wet ? [.66,.74,.86] : grey ? [.78,.8,.84] : low ? (ph === 'dusk' ? [1,.78,.62] : [1,.84,.8]) : weatherLook ? [.91,.94,.97] : [1,1,1];
+      var shade = night ? [.12,.14,.22] : wet ? [.24,.31,.45] : grey ? [.4,.43,.5] : low ? [.4,.3,.44] : weatherLook ? [.43,.51,.64] : [.52,.62,.78];
       // v330: rain/storm skies go deep stormy blue instead of flat grey
       if(wet){ var STORM = night ? ['#070C1C','#0F1A33','#1C2A45'] : ['#1D3354','#3A5A80','#7E98B8'];
         var mx = function(a, b, k){ var A = hex3(a), B = hex3(b); return '#' + [0,1,2].map(function(i){ return ('0' + Math.round((A[i] + (B[i] - A[i]) * k) * 255).toString(16)).slice(-2); }).join(''); };
@@ -19688,7 +19692,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       var sunAmt = wet ? 0 : (kind === 'overcast' || kind === 'fog') ? .45 : 1;
       var mq = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       GL.st = {
-        top:hex3(c[0]), mid:hex3(c[1]), bot:hex3(c[2]), lit:lit, shade:shade,
+        top:hex3(c[0]), mid:hex3(c[1]), bot:hex3(c[2]), lit:lit, shade:shade, weatherLook:weatherLook,
         sunCol: low ? [1,.72,.45] : [1,.96,.86],
         cover: COVER[kind] || .36, cloudA: night ? .55 : .92,
         sun: ph === 'day' ? sunAmt : low ? sunAmt*.8 : 0,
