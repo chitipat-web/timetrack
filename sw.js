@@ -1,12 +1,12 @@
 // =============================================================
-// RUDY · Service Worker v467
-// Cache: rudy-static-v467, firebase-v467
-// Build: 2026-12-12 · v467 — Keep monthly report follow-ups grounded in the previous direct answer
+// RUDY · Service Worker v468
+// Cache: rudy-static-v468, firebase-v468
+// Build: 2026-12-12 · v468 — Compare two monthly report totals without asking Gemini
 // =============================================================
 
-const STATIC_CACHE  = 'rudy-static-v467';
-const FIREBASE_CACHE = 'firebase-v467';
-const RUNTIME_CACHE = 'rudy-runtime-v467';
+const STATIC_CACHE  = 'rudy-static-v468';
+const FIREBASE_CACHE = 'firebase-v468';
+const RUNTIME_CACHE = 'rudy-runtime-v468';
 const NAV_WAIT_MS = 3000;   // v453: how long an open waits for the network before using the saved page (see STEP 4)
 
 // Files to precache (small static assets only — NEVER cache index.html aggressively)
@@ -39,7 +39,7 @@ const BYPASS_HOSTS = [
   'autopush.mozilla.services',
   'identitytoolkit.googleapis.com',      // Firebase Auth
   'securetoken.googleapis.com',
-  'apis.google.com',                     // v467: Google sign-in helper script (gapi) that Firebase Auth loads at
+  'apis.google.com',                     // v468: Google sign-in helper script (gapi) that Firebase Auth loads at
                                          // open — never cached here; when WebKit drops the old worker during an
                                          // update, a request the worker was still passing on is cut off
   'www.googleapis.com',
@@ -68,14 +68,14 @@ function shouldBypass(url) {
 // INSTALL — Precache static assets, skipWaiting immediately
 // =============================================================
 self.addEventListener('install', (event) => {
-  console.log('[SW v467] Installing...');
+  console.log('[SW v468] Installing...');
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => {
         return cache.addAll(PRECACHE_URLS).catch(err => {
-          console.warn('[SW v467] Precache partial fail (ok):', err);
+          console.warn('[SW v468] Precache partial fail (ok):', err);
         }).then(() => cache.addAll(SFX_URLS).catch(err => {
-          console.warn('[SW v467] Sound precache failed (ok):', err);
+          console.warn('[SW v468] Sound precache failed (ok):', err);
         }));
       })
       .then(() => self.skipWaiting())
@@ -86,7 +86,7 @@ self.addEventListener('install', (event) => {
 // ACTIVATE — Clear old caches, claim clients
 // =============================================================
 self.addEventListener('activate', (event) => {
-  console.log('[SW v467] Activating...');
+  console.log('[SW v468] Activating...');
   event.waitUntil(
     Promise.all([
       caches.keys().then((names) => {
@@ -95,7 +95,7 @@ self.addEventListener('activate', (event) => {
             // v429: keep the baked 3D icons across updates — the page checks their signature (bake code) and re-bakes only when it changed
             .filter((name) => name !== STATIC_CACHE && name !== FIREBASE_CACHE && name !== RUNTIME_CACHE && name !== 'rudy-icons')
             .map((name) => {
-              console.log('[SW v467] Deleting old cache:', name);
+              console.log('[SW v468] Deleting old cache:', name);
               return caches.delete(name);
             })
         );
@@ -266,7 +266,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (event.data.type === 'GET_VERSION') {
-    if (event.ports[0]) event.ports[0].postMessage({ version: 'v467' });
+    if (event.ports[0]) event.ports[0].postMessage({ version: 'v468' });
     return;
   }
 });
@@ -289,7 +289,7 @@ self.addEventListener('push', (event) => {
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (e) {
-    console.warn('[SW v467] Push parse fail:', e);
+    console.warn('[SW v468] Push parse fail:', e);
   }
 });
 
@@ -309,4 +309,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-console.log('[SW v467] Loaded — AI quota-friendly retry');
+console.log('[SW v468] Loaded — AI quota-friendly retry');

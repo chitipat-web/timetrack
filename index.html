@@ -8244,7 +8244,7 @@ function _aiReportFollowup(cmd){
   return m?((m[1]||m[2])==='เดือนนี้'?0:-1):null;
 }
 let _aiLastDirectReport=null;
-function _aiReportAnswer(uid,offset){
+function _aiReportTotals(uid,offset){
   const w=_ilWall(), d=new Date(w.getFullYear(),w.getMonth()+offset,1,12);
   const year=d.getFullYear(), month=d.getMonth(), rows=_reportMonthRows(uid,year,month), pc=getPayCfg(year,month,uid);
   const totals={raw:0,paid:0,ot:0};
@@ -8256,11 +8256,33 @@ function _aiReportAnswer(uid,offset){
     for(const k of Object.keys(totals)) totals[k]+=day[k];
   }
   const label=d.toLocaleDateString('th-TH',{month:'long'})+' '+(year+543);
+  return {totals,closed,label};
+}
+function _aiReportAnswer(uid,offset){
+  const {totals,closed,label}=_aiReportTotals(uid,offset);
   if(!closed) return 'รายงาน '+label+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ';
   return 'ตามรายงานเวลาทำงาน '+label+' (เฉพาะรอบที่ลงเวลาออกแล้ว)\n'
     +'• เวลาตามบัตร: '+fmtHMt(totals.raw)+'\n'
     +'• เวลาที่คิดค่าแรง: '+fmtHMt(totals.paid)+'\n'
     +'• OT: '+fmtHMt(totals.ot)+' (รวมอยู่ในเวลาที่คิดค่าแรงแล้ว)';
+}
+// Compare the current month to date with the previous full month; never infer a named person or a time range.
+function _aiReportComparison(cmd){
+  const q=cmd.toLowerCase().replace(/\s+/g,'').replace(/[?？]+$/,'').replace(/(?:ครับ|คะ|ค่ะ|นะ)+$/,'');
+  const metric='(ot|โอที|ชั่วโมงตามบัตร|เวลาตามบัตร|ชั่วโมงคิดเงิน|เวลาที่คิดค่าแรง)';
+  const m=q.match(new RegExp('^เดือนนี้(?:ฉัน|ผม)?'+metric+'(?:มากกว่า|น้อยกว่า|ต่างจาก)เดือน(?:ที่แล้ว|ก่อน)(?:เท่าไหร่|เท่าไร|กี่ชั่วโมง)$'))
+    ||q.match(new RegExp('^(?:ขอ|ช่วย)?เทียบ'+metric+'เดือนนี้กับเดือน(?:ที่แล้ว|ก่อน)$'));
+  return m?(/^(ot|โอที)$/.test(m[1])?'ot':/ตามบัตร/.test(m[1])?'raw':'paid'):null;
+}
+function _aiReportCompareAnswer(uid,metric){
+  const a=_aiReportTotals(uid,0), b=_aiReportTotals(uid,-1);
+  if(!a.closed||!b.closed) return 'ยังเทียบไม่ได้: รายงาน '+[a,b].filter(x=>!x.closed).map(x=>x.label).join(' และ ')+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ';
+  const title={raw:'เวลาตามบัตร',paid:'เวลาที่คิดค่าแรง',ot:'OT'}[metric];
+  const cur=Math.round(a.totals[metric]), prev=Math.round(b.totals[metric]), diff=cur-prev;
+  return title+' ตามรายงาน (เดือนนี้ถึงปัจจุบัน เทียบกับทั้งเดือนที่แล้ว)\n'
+    +'• '+a.label+': '+fmtHMt(cur)+'\n'
+    +'• '+b.label+': '+fmtHMt(prev)+'\n'
+    +(diff===0?'ยอดเท่ากันค่ะ':(diff>0?'มากกว่า':'น้อยกว่า')+'เดือนที่แล้ว '+fmtHMt(Math.abs(diff)));
 }
 let _aiRetryTimer=null;
 async function aiCommandSubmit(auto){
@@ -8288,12 +8310,13 @@ async function aiCommandSubmit(auto){
     _aiLastDirectReport = null;
     if(!s && reportMonth===null && lastReport && lastReport.uid===curUser.id && prev &&
       prev.q===lastReport.q && prev.a===lastReport.a) reportMonth = _aiReportFollowup(cmd);
-    if(reportMonth !== null){
+    const reportCompare = s ? null : _aiReportComparison(cmd);
+    if(reportMonth !== null || reportCompare){
       if(_aiNotReady()){ show('ยังโหลดข้อมูลลงเวลาไม่เสร็จ ลองถามใหม่อีกครั้งค่ะ'); return; }
-      const answer = _aiReportAnswer(curUser.id,reportMonth);
+      const answer = reportCompare ? _aiReportCompareAnswer(curUser.id,reportCompare) : _aiReportAnswer(curUser.id,reportMonth);
       show(answer);
       const entry = {q:cmd.slice(0,600), a:answer};
-      _aiLastDirectReport = {uid:curUser.id,...entry};
+      if(!reportCompare) _aiLastDirectReport = {uid:curUser.id,...entry};
       _aiHist.turns.push(entry);
       if(_aiHist.turns.length>12) _aiHist.turns.shift();
       _aiEmit({ text:answer, done:true });
@@ -10786,7 +10809,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v467';
+const APP_VERSION = 'v468';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
