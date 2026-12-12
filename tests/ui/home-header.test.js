@@ -71,13 +71,32 @@ let b;
       const cs = getComputedStyle(e);
       return { filter:cs.filter, opacity:cs.opacity, pointer:cs.pointerEvents, display:cs.display };
     });
+    const haze = p.locator('#sky-scene > .sky-haze');
+    const light = () => haze.evaluate(e => {
+      const cs = getComputedStyle(e);
+      return { image:cs.backgroundImage, display:cs.display, pointer:cs.pointerEvents,
+        side:cs.getPropertyValue('--sun-side').trim(), glow:cs.getPropertyValue('--ridge-glow').trim() };
+    });
+    const day = await light();
+    ok(day.display === 'block' && day.pointer === 'none' && day.image.includes('radial-gradient'),
+      'atmospheric light is visible and lets taps through');
     const clearLook = await look();
+    for (const phase of ['dawn', 'dusk']) {
+      await p.evaluate(ph => {
+        window.__skyForcePhase = ph;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, phase);
+      const low = await light();
+      ok(low.side === (phase === 'dawn' ? '20%' : '80%') && low.image !== day.image && low.image !== 'none',
+        phase + ' light follows the sun over the valley');
+    }
     ok(clearLook.display === 'block' && clearLook.pointer === 'none', 'the landscape is present but never intercepts a tap');
     await p.evaluate(cached => {
       localStorage.setItem('tt_sky_wx',cached);
       document.dispatchEvent(new Event('visibilitychange'));
     },wx(at, 95, 100));
     const stormLook = await look();
+    ok((await light()).glow === 'transparent', 'storm clouds suppress the sunset glow');
     ok(await p.evaluate(() => document.body.dataset.skyWx === 'storm') && stormLook.filter !== clearLook.filter,
       'a new cached weather code changes the mountain lighting without a reload');
     await p.evaluate(cached => {
@@ -86,6 +105,7 @@ let b;
       document.dispatchEvent(new Event('visibilitychange'));
     },wx(at, 2, 55));
     const nightLook = await look();
+    ok((await light()).glow === 'transparent', 'night has no sunlight');
     ok(nightLook.filter !== stormLook.filter && Number(nightLook.opacity)<1, 'mountains dim at night');
     if(classic.gl){
       ok(classic.frame && classic.frame.grade === 1 && classic.frame.color.slice(0,3).some(x=>x>20), 'legacy mode draws the scoped new shader and non-empty pixels');
@@ -96,6 +116,7 @@ let b;
       ok(!classic.frame && !errors.length, 'no WebGL here: the legacy CSS scenery remains available');
       await p.evaluate(() => themePick('glass'));
     }
+    ok((await light()).display === 'none', 'switching to glass removes the ridge lighting');
     ok((await look()).display === 'none', 'the mountains are hidden outside the selected legacy theme');
     ok(!errors.length, 'no page errors from the legacy sky ' + JSON.stringify(errors.slice(0,2)));
     await ctx.close();
