@@ -98,6 +98,51 @@ let b;
     await ctx.close();
   }
 
+  section('monthly self questions read the report directly, rather than asking Gemini');
+  {
+    const recs = [
+      ...RECS,
+      { id: 'long-closed', empId: WORKER.id, date: '2026-12-11', checkIn: '06:00', checkOut: '21:00', otMin: 777 },
+      { id: 'other-only', empId: WORKER2.id, date: '2026-11-10', checkIn: '06:00', checkOut: '21:00', otMin: 555 }
+    ];
+    const { ctx, p, errors } = await openApp(b, { user: WORKER, records: recs, time: '2026-12-12T00:30:00+02:00', tz: 'America/Los_Angeles',
+      storage: { ...KEY, tt_ui: 'glass', tt_dark: 'light' }, settle: 2500 });
+    const calls = await fakeGemini(ctx, () => 'คำตอบจำลองจาก Gemini');
+    const report = async (m) => p.evaluate(m => {
+      exportPDF(curUser.id, {y:2026, m});
+      const b = [...document.querySelectorAll('#rpt-ov .rpt-calc b')];
+      const x = [...document.querySelectorAll('#rpt-ov .rpt-kpi .rpt-k b')];
+      const out = [b[0].textContent, x[0].textContent, x[1].textContent].map(t => {
+        const [h, n] = t.split(':').map(Number); return h * 60 + n;
+      });
+      closeReport(); return out;
+    }, m);
+    const labels = ['เวลาตามบัตร', 'เวลาที่คิดค่าแรง', 'OT'];
+    const compare = async (q, m, heading) => {
+      const vals = await report(m);
+      await ask(p, q);
+      const ans = flat(await answerOnScreen(p));
+      ok(ans.includes(heading) && labels.every((l,i) => ans.includes(l + ': ' + hm(vals[i]))), q + ': all three values agree with the visible report ' + JSON.stringify(ans));
+      ok(ans.includes('รวมอยู่ในเวลาที่คิดค่าแรงแล้ว'), 'OT is part of paid time, not added twice');
+      return vals;
+    };
+    await p.evaluate(() => { _recordsLoadedFromFB = true; });
+    const cur = await compare('เดือนนี้ฉันทำ OT เท่าไหร่', 11, 'ธันวาคม 2569');
+    ok(cur[2] > 0 && cur[2] !== 777, 'report recalculates OT instead of using the stale stored value');
+    await compare('ฉันทำงานกี่ชั่วโมงเดือนที่แล้วคะ?', 10, 'พฤศจิกายน 2569');
+    ok(calls.length === 0, 'monthly report questions send no Gemini request');
+    await p.evaluate(() => { _recordsLoadedFromFB = false; });
+    await ask(p, 'เดือนนี้ทำงานกี่ชั่วโมง');
+    ok((await answerOnScreen(p)).includes('ยังโหลดข้อมูลลงเวลาไม่เสร็จ') && calls.length === 0, 'loading does not produce a false zero or use Gemini');
+    await p.evaluate(() => { _recordsLoadedFromFB = true; records = []; });
+    await ask(p, 'เดือนนี้ทำงานกี่ชั่วโมง');
+    ok((await answerOnScreen(p)).includes('ยังไม่มีรายการที่ลงเวลาเข้าและออกครบ') && calls.length === 0, 'no closed sessions is reported explicitly');
+    await ask(p, 'เดือนนี้ใคร OT เยอะสุด');
+    ok(calls.length === 1 && (await answerOnScreen(p)).includes('คำตอบจำลองจาก Gemini'), 'non-self question stays on the previously existing chat route');
+    ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
+    await ctx.close();
+  }
+
   section('the conversation goes along as real turns');
   {
     const { ctx, p, errors } = await openApp(b, { user: WORKER, records: RECS, time: AT, storage: KEY, settle: 2500 });
