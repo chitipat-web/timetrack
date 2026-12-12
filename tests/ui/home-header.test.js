@@ -31,6 +31,49 @@ let b;
     await ctx.close();
   }
 
+  section('legacy weather sky grading (Ultra)');
+  {
+    const at = `${D}T13:25:00+02:00`;
+    const { ctx, p, errors } = await openApp(b, { user: WORKER, time: at, settle: 3000, storage: sky(at, 2, 55,
+      { rudy_ios:'0', tt_ui:'glass', tt_sky:'1', tt_ultra:'1' }),
+      init: () => {
+        const gl = window.WebGLRenderingContext && WebGLRenderingContext.prototype;
+        if (!gl) return;
+        const draw = gl.drawArrays;
+        gl.drawArrays = function(...args) {
+          const out = draw.apply(this,args);
+          if(this.canvas.id !== 'sky-gl') return out;
+          const prog = this.getParameter(this.CURRENT_PROGRAM), u = this.getUniformLocation(prog,'uWeatherLook');
+          if(!u) return out;
+          const grade = this.getUniform(prog,u);
+          if(!window.__weatherFrame || window.__weatherFrame.grade !== grade){
+            const color = new Uint8Array(4);
+            this.readPixels(Math.round(this.drawingBufferWidth*.44),Math.round(this.drawingBufferHeight*.68),1,1,this.RGBA,this.UNSIGNED_BYTE,color);
+            window.__weatherFrame = { grade, color:[...color] };
+          }
+          return out;
+        };
+      }
+    });
+    const classic = await p.evaluate(() => ({
+      selected: document.querySelector('#theme-pick [data-t="sky"]').getAttribute('aria-checked'),
+      gl: document.body.classList.contains('sky-gl'), scene: !!document.querySelector('#sky-scene'),
+      weather: document.body.getAttribute('data-sky-wx'), frame: window.__weatherFrame || null,
+      slide: document.querySelector('#slide-label').getBoundingClientRect().height > 0
+    }));
+    ok(classic.selected === 'true' && classic.scene && classic.weather === 'cloudy' && classic.slide, 'legacy cloudy weather keeps clock controls visible');
+    if(classic.gl){
+      ok(classic.frame && classic.frame.grade === 1 && classic.frame.color.slice(0,3).some(x=>x>20), 'legacy mode draws the scoped new shader and non-empty pixels');
+      await p.evaluate(() => themePick('glass'));
+      await p.waitForFunction(() => !!window.__weatherFrame && window.__weatherFrame.grade === 0,null,{timeout:10000});
+      ok(await p.evaluate(() => document.body.classList.contains('lg')), 'switching to Liquid Glass opts out of the new grading immediately');
+    }else{
+      ok(!classic.frame && !errors.length, 'no WebGL here: the legacy CSS scenery remains available');
+    }
+    ok(!errors.length, 'no page errors from the legacy sky ' + JSON.stringify(errors.slice(0,2)));
+    await ctx.close();
+  }
+
   section('the live sky');
   const AM = `${D}T10:00:00+02:00`;
   let { ctx, p, errors } = await openApp(b, { user: WORKER, time: AM, settle: 3000, storage: sky(AM, 0, 4) });
