@@ -22,9 +22,9 @@ try { esbuild = require('esbuild'); } catch (e) { fail(`esbuild not found — np
 if (esbuild.version !== ESBUILD) fail(`esbuild ${esbuild.version} — this build is checked with ${ESBUILD} (the same input must give the same file)`);
 
 // ---- 1. the files the hosts serve (what the Firebase workflow has always published) ----------------------------------
-const FILES = ['index.html', 'sw.js', 'version.json', 'manifest.json', 'splash.mp4', 'privacy.html', 'cache-clear.html', 'force-resubscribe.html']
+const FILES = ['index.html', 'sw.js', 'version.json', 'manifest.json', 'splash.mp4', 'privacy.html', 'cache-clear.html', 'force-resubscribe.html', 'weather-terrain-v471.webp']
   .concat(fs.readdirSync(ROOT).filter(f => /^icon-.*\.png$/.test(f)));
-const REQUIRED = ['index.html', 'sw.js', 'version.json', 'manifest.json'];
+const REQUIRED = ['index.html', 'sw.js', 'version.json', 'manifest.json', 'weather-terrain-v471.webp'];
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of FILES) {

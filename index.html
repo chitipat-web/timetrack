@@ -10818,7 +10818,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v470';
+const APP_VERSION = 'v471';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -18350,6 +18350,23 @@ body.sky #songkran-canvas{ display:none !important; } /* neon rain would read as
 #sky-scene{ position:fixed; inset:0; z-index:-1; pointer-events:none; overflow:hidden; display:none; }
 body.sky #sky-scene{ display:block; }
 #sky-scene > *{ position:absolute; pointer-events:none; }
+/* Terrain is one lightweight, transparent still layer. The live sky and weather stay behind it. */
+.sky-terrain{ display:none; }
+html:not(.ios) body.sky:not(.lg) #sky-scene > .sky-terrain{
+  display:block; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 60%;
+  filter:brightness(var(--terrain-light,.70)) saturate(var(--terrain-sat,.78)) sepia(var(--terrain-warm,0));
+  opacity:var(--terrain-opacity,1);
+}
+body.sky[data-sky="dawn"]{ --terrain-light:.57; --terrain-warm:.22; }
+body.sky[data-sky="dusk"]{ --terrain-light:.49; --terrain-warm:.32; }
+body.sky[data-sky="night"]{ --terrain-light:.25; --terrain-sat:.50; --terrain-opacity:.86; }
+body.sky:not([data-sky="night"])[data-sky-wx="overcast"]{ --terrain-light:.55; --terrain-sat:.54; }
+body.sky:not([data-sky="night"])[data-sky-wx="fog"]{ --terrain-light:.78; --terrain-sat:.45; --terrain-opacity:.57; }
+body.sky:not([data-sky="night"]):is([data-sky-wx="rain"],[data-sky-wx="storm"]){
+  --terrain-light:.44; --terrain-sat:.52; --terrain-warm:0;
+}
+body.sky[data-sky="night"][data-sky-wx="fog"]{ --terrain-opacity:.57; }
+body.sky[data-sky="night"]:is([data-sky-wx="rain"],[data-sky-wx="storm"]){ --terrain-light:.18; }
 .sky-tint{ inset:0; background:#5E6878; opacity:0; transition:opacity 1.2s; }
 .sky-stars{ position:absolute; top:0; left:0; width:1px; height:1px; border-radius:50%; background:transparent; transition:opacity 1.2s; }
 .sky-stars.tw{ animation:skyTwinkle 3.2s ease-in-out infinite alternate; }
@@ -19212,8 +19229,15 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
     function renderScene(ph){
       buildScene();
       var wx = readWx() || {};
-      var kind = window.__skyForceWx || wxKind(wx.code);
-      var key = ph+'|'+kind+'|'+(skyOn()?'weather':'glass'); if(key === sceneKey) return; sceneKey = key;
+      var kind = window.__skyForceWx || wxKind(wx.code), classic = skyOn();
+      var key = ph+'|'+kind+'|'+(classic?'weather':'glass'); if(key === sceneKey) return; sceneKey = key;
+      if(classic && !parts.terrain){
+        var terrain = document.createElement('img'); terrain.className = 'sky-terrain';
+        terrain.alt = ''; terrain.decoding = 'async'; terrain.fetchPriority = 'low';
+        // Draw below fog/rain and higher than the sky itself; never load in the other themes.
+        scene.insertBefore(terrain, parts.fog1);
+        parts.terrain = terrain; terrain.src = 'weather-terrain-v471.webp';
+      }
       var night = ph === 'night', low = ph === 'dawn' || ph === 'dusk';
       var cloud = CLOUD_AMT[kind] || 0, clear = 1 - cloud;
       function op(n, v){ n.style.opacity = String(Math.max(0, Math.min(1, v))); }

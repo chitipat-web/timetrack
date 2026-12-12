@@ -62,6 +62,31 @@ let b;
       slide: document.querySelector('#slide-label').getBoundingClientRect().height > 0
     }));
     ok(classic.selected === 'true' && classic.scene && classic.weather === 'cloudy' && classic.slide, 'legacy cloudy weather keeps clock controls visible');
+    const terrain = p.locator('#sky-scene > .sky-terrain');
+    await p.waitForFunction(() => {
+      const i = document.querySelector('#sky-scene > .sky-terrain');
+      return i && i.complete && i.naturalWidth > 0;
+    },null,{timeout:10000});
+    const look = () => terrain.evaluate(e => {
+      const cs = getComputedStyle(e);
+      return { filter:cs.filter, opacity:cs.opacity, pointer:cs.pointerEvents, display:cs.display };
+    });
+    const clearLook = await look();
+    ok(clearLook.display === 'block' && clearLook.pointer === 'none', 'the landscape is present but never intercepts a tap');
+    await p.evaluate(cached => {
+      localStorage.setItem('tt_sky_wx',cached);
+      document.dispatchEvent(new Event('visibilitychange'));
+    },wx(at, 95, 100));
+    const stormLook = await look();
+    ok(await p.evaluate(() => document.body.dataset.skyWx === 'storm') && stormLook.filter !== clearLook.filter,
+      'a new cached weather code changes the mountain lighting without a reload');
+    await p.evaluate(cached => {
+      localStorage.setItem('tt_sky_wx',cached);
+      window.__skyForcePhase = 'night';
+      document.dispatchEvent(new Event('visibilitychange'));
+    },wx(at, 2, 55));
+    const nightLook = await look();
+    ok(nightLook.filter !== stormLook.filter && Number(nightLook.opacity)<1, 'mountains dim at night');
     if(classic.gl){
       ok(classic.frame && classic.frame.grade === 1 && classic.frame.color.slice(0,3).some(x=>x>20), 'legacy mode draws the scoped new shader and non-empty pixels');
       await p.evaluate(() => themePick('glass'));
@@ -69,7 +94,9 @@ let b;
       ok(await p.evaluate(() => document.body.classList.contains('lg')), 'switching to Liquid Glass opts out of the new grading immediately');
     }else{
       ok(!classic.frame && !errors.length, 'no WebGL here: the legacy CSS scenery remains available');
+      await p.evaluate(() => themePick('glass'));
     }
+    ok((await look()).display === 'none', 'the mountains are hidden outside the selected legacy theme');
     ok(!errors.length, 'no page errors from the legacy sky ' + JSON.stringify(errors.slice(0,2)));
     await ctx.close();
   }
