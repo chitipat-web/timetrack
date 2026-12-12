@@ -8249,22 +8249,30 @@ function _aiReportTotals(uid,offset){
   const year=d.getFullYear(), month=d.getMonth(), rows=_reportMonthRows(uid,year,month), pc=getPayCfg(year,month,uid);
   const totals={raw:0,paid:0,ot:0};
   let closed=0;
+  const open=[];
   for(let i=1,n=new Date(year,month+1,0).getDate();i<=n;i++){
     const ds=_ymdLocal(new Date(year,month,i,12)), rs=rows[ds];
-    if(!rs||!rs.some(r=>r.checkIn&&r.checkOut)) continue;
+    if(!rs) continue;
+    rs.filter(r=>r.checkIn&&!r.checkOut).forEach(r=>open.push({date:ds,time:r.checkIn}));
+    if(!rs.some(r=>r.checkIn&&r.checkOut)) continue;
     const day=_reportDayMinutes(uid,ds,rs,pc); closed++;
     for(const k of Object.keys(totals)) totals[k]+=day[k];
   }
   const label=d.toLocaleDateString('th-TH',{month:'long'})+' '+(year+543);
-  return {totals,closed,label};
+  return {totals,closed,label,open};
+}
+function _aiReportOpenNote(open){
+  if(!open.length) return '';
+  const sample=open.slice(-5).map(r=>r.date.slice(8)+'/'+r.date.slice(5,7)+' เข้า '+r.time).join(', ');
+  return '\nยังไม่นับ '+open.length+' รอบที่ยังไม่ลงเวลาออก: '+sample+(open.length>5?' และอีก '+(open.length-5)+' รอบ':'');
 }
 function _aiReportAnswer(uid,offset){
-  const {totals,closed,label}=_aiReportTotals(uid,offset);
-  if(!closed) return 'รายงาน '+label+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ';
+  const {totals,closed,label,open}=_aiReportTotals(uid,offset);
+  if(!closed) return 'รายงาน '+label+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ'+_aiReportOpenNote(open);
   return 'ตามรายงานเวลาทำงาน '+label+' (เฉพาะรอบที่ลงเวลาออกแล้ว)\n'
     +'• เวลาตามบัตร: '+fmtHMt(totals.raw)+'\n'
     +'• เวลาที่คิดค่าแรง: '+fmtHMt(totals.paid)+'\n'
-    +'• OT: '+fmtHMt(totals.ot)+' (รวมอยู่ในเวลาที่คิดค่าแรงแล้ว)';
+    +'• OT: '+fmtHMt(totals.ot)+' (รวมอยู่ในเวลาที่คิดค่าแรงแล้ว)'+_aiReportOpenNote(open);
 }
 // Compare the current month to date with the previous full month; never infer a named person or a time range.
 function _aiReportComparison(cmd){
@@ -8276,13 +8284,14 @@ function _aiReportComparison(cmd){
 }
 function _aiReportCompareAnswer(uid,metric){
   const a=_aiReportTotals(uid,0), b=_aiReportTotals(uid,-1);
-  if(!a.closed||!b.closed) return 'ยังเทียบไม่ได้: รายงาน '+[a,b].filter(x=>!x.closed).map(x=>x.label).join(' และ ')+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ';
+  const openNote=_aiReportOpenNote(b.open.concat(a.open));
+  if(!a.closed||!b.closed) return 'ยังเทียบไม่ได้: รายงาน '+[a,b].filter(x=>!x.closed).map(x=>x.label).join(' และ ')+' ยังไม่มีรายการที่ลงเวลาเข้าและออกครบค่ะ'+openNote;
   const title={raw:'เวลาตามบัตร',paid:'เวลาที่คิดค่าแรง',ot:'OT'}[metric];
   const cur=Math.round(a.totals[metric]), prev=Math.round(b.totals[metric]), diff=cur-prev;
   return title+' ตามรายงาน (เดือนนี้ถึงปัจจุบัน เทียบกับทั้งเดือนที่แล้ว)\n'
     +'• '+a.label+': '+fmtHMt(cur)+'\n'
     +'• '+b.label+': '+fmtHMt(prev)+'\n'
-    +(diff===0?'ยอดเท่ากันค่ะ':(diff>0?'มากกว่า':'น้อยกว่า')+'เดือนที่แล้ว '+fmtHMt(Math.abs(diff)));
+    +(diff===0?'ยอดเท่ากันค่ะ':(diff>0?'มากกว่า':'น้อยกว่า')+'เดือนที่แล้ว '+fmtHMt(Math.abs(diff)))+openNote;
 }
 let _aiRetryTimer=null;
 async function aiCommandSubmit(auto){
@@ -10809,7 +10818,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v468';
+const APP_VERSION = 'v469';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).

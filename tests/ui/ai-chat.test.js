@@ -129,6 +129,8 @@ let b;
     await p.evaluate(() => { _recordsLoadedFromFB = true; });
     const cur = await compare('เดือนนี้ฉันทำ OT เท่าไหร่', 11, 'ธันวาคม 2569');
     ok(cur[2] > 0 && cur[2] !== 777, 'report recalculates OT instead of using the stale stored value');
+    const note = await answerOnScreen(p);
+    ok(note.includes('ยังไม่นับ 1 รอบที่ยังไม่ลงเวลาออก: 10/12 เข้า 06:05'), 'an unclosed personal session is called out explicitly');
     await compare('แล้วเดือนที่แล้วล่ะคะ?', 10, 'พฤศจิกายน 2569');
     await compare('เดือนนี้ล่ะ', 11, 'ธันวาคม 2569');
     const prev = await compare('ฉันทำงานกี่ชั่วโมงเดือนที่แล้วคะ?', 10, 'พฤศจิกายน 2569');
@@ -137,6 +139,7 @@ let b;
     ok(ans.includes('ธันวาคม 2569: ' + hm(cur[2])) && ans.includes('พฤศจิกายน 2569: ' + hm(prev[2])) &&
       ans.includes(diff ? (diff>0?'มากกว่า':'น้อยกว่า') + 'เดือนที่แล้ว ' + hm(Math.abs(diff)) : 'ยอดเท่ากัน'),
     'comparison uses both visible report totals and the correct direction');
+    ok(ans.includes('10/12 เข้า 06:05'), 'comparison also calls out the unclosed session');
     ok(calls.length === 0, 'monthly report questions send no Gemini request');
     await p.evaluate(() => { _recordsLoadedFromFB = false; });
     await ask(p, 'เดือนนี้ทำงานกี่ชั่วโมง');
