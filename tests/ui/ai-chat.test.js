@@ -129,7 +129,17 @@ let b;
     await p.evaluate(() => { _recordsLoadedFromFB = true; });
     const cur = await compare('เดือนนี้ฉันทำ OT เท่าไหร่', 11, 'ธันวาคม 2569');
     ok(cur[2] > 0 && cur[2] !== 777, 'report recalculates OT instead of using the stale stored value');
-    await compare('ฉันทำงานกี่ชั่วโมงเดือนที่แล้วคะ?', 10, 'พฤศจิกายน 2569');
+    const note = await answerOnScreen(p);
+    ok(note.includes('ยังไม่นับ 1 รอบที่ยังไม่ลงเวลาออก: 10/12 เข้า 06:05'), 'an unclosed personal session is called out explicitly');
+    await compare('แล้วเดือนที่แล้วล่ะคะ?', 10, 'พฤศจิกายน 2569');
+    await compare('เดือนนี้ล่ะ', 11, 'ธันวาคม 2569');
+    const prev = await compare('ฉันทำงานกี่ชั่วโมงเดือนที่แล้วคะ?', 10, 'พฤศจิกายน 2569');
+    await ask(p, 'เดือนนี้ OT มากกว่าเดือนที่แล้วเท่าไหร่');
+    const diff = cur[2]-prev[2], ans = flat(await answerOnScreen(p));
+    ok(ans.includes('ธันวาคม 2569: ' + hm(cur[2])) && ans.includes('พฤศจิกายน 2569: ' + hm(prev[2])) &&
+      ans.includes(diff ? (diff>0?'มากกว่า':'น้อยกว่า') + 'เดือนที่แล้ว ' + hm(Math.abs(diff)) : 'ยอดเท่ากัน'),
+    'comparison uses both visible report totals and the correct direction');
+    ok(ans.includes('10/12 เข้า 06:05'), 'comparison also calls out the unclosed session');
     ok(calls.length === 0, 'monthly report questions send no Gemini request');
     await p.evaluate(() => { _recordsLoadedFromFB = false; });
     await ask(p, 'เดือนนี้ทำงานกี่ชั่วโมง');
@@ -139,6 +149,9 @@ let b;
     ok((await answerOnScreen(p)).includes('ยังไม่มีรายการที่ลงเวลาเข้าและออกครบ') && calls.length === 0, 'no closed sessions is reported explicitly');
     await ask(p, 'เดือนนี้ใคร OT เยอะสุด');
     ok(calls.length === 1 && (await answerOnScreen(p)).includes('คำตอบจำลองจาก Gemini'), 'non-self question stays on the previously existing chat route');
+    await p.evaluate(() => aiNewChat());
+    await ask(p, 'แล้วเดือนที่แล้วล่ะ');
+    ok(calls.length === 2 && (await answerOnScreen(p)).includes('คำตอบจำลองจาก Gemini'), 'a fresh chat does not assume a report');
     ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
     await ctx.close();
   }
