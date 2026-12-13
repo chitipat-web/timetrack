@@ -49,7 +49,8 @@ let b;
           if(!window.__weatherFrame || window.__weatherFrame.grade !== grade){
             const color = new Uint8Array(4);
             this.readPixels(Math.round(this.drawingBufferWidth*.44),Math.round(this.drawingBufferHeight*.68),1,1,this.RGBA,this.UNSIGNED_BYTE,color);
-            window.__weatherFrame = { grade, color:[...color] };
+            const sun = this.getUniform(prog,this.getUniformLocation(prog,'uSunPos'));
+            window.__weatherFrame = { grade, color:[...color], sun:[...sun] };
           }
           return out;
         };
@@ -80,6 +81,12 @@ let b;
     const day = await light();
     ok(day.display === 'block' && day.pointer === 'none' && day.image.includes('radial-gradient'),
       'atmospheric light is visible and lets taps through');
+    if (classic.gl) {
+      const [x,y] = await haze.evaluate(e => ['--ridge-x','--ridge-y'].map(k => Number(getComputedStyle(e).getPropertyValue(k))));
+      const sun = classic.frame && classic.frame.sun;
+      ok(x > .5 && x < .8 && y < .35 && sun && Math.abs(sun[0]-x) < .001 && Math.abs(sun[1]+y-1) < .001,
+        'afternoon light and the WebGL sun agree above the right ridge');
+    }
     const clearLook = await look();
     for (const phase of ['dawn', 'dusk']) {
       await p.evaluate(ph => {
@@ -119,6 +126,35 @@ let b;
     ok((await light()).display === 'none', 'switching to glass removes the ridge lighting');
     ok((await look()).display === 'none', 'the mountains are hidden outside the selected legacy theme');
     ok(!errors.length, 'no page errors from the legacy sky ' + JSON.stringify(errors.slice(0,2)));
+    await ctx.close();
+  }
+
+  section('mountain daylight without WebGL, phone set to Bangkok');
+  {
+    const at = hm => new Date(D + 'T' + hm + ':00+02:00');
+    const { ctx, p, errors } = await openApp(b, { user: WORKER, time: at('06:00'), tz:'Asia/Bangkok',
+      storage: sky(at('06:00'), 0, 5, { rudy_ios:'0', tt_ui:'glass', tt_sky:'1' }),
+      init: () => { window.__skyNoGL = true; }
+    });
+    const sample = async hm => {
+      await ctx.clock.setFixedTime(at(hm));
+      return p.evaluate(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        const s = document.querySelector('#sky-scene .sky-sun'), r = s.getBoundingClientRect();
+        return { x:(r.left+r.width/2)/innerWidth, y:(r.top+r.height/2)/innerHeight,
+          phase:document.body.dataset.sky, dim:Number(getComputedStyle(s).getPropertyValue('--ridge-dim')) };
+      });
+    };
+    const early = await sample('06:00'), sunrise = await sample('06:18');
+    ok(early.phase === 'dawn' && early.dim > 0 && sunrise.dim === 0 && sunrise.y < early.y && sunrise.x < .25,
+      'the valley brightens at the cached Israel sunrise');
+    const morning = await sample('08:00'), noon = await sample('11:30'), afternoon = await sample('15:00');
+    ok([morning,noon,afternoon].every(s => s.phase === 'day') && morning.x < noon.x && noon.x < afternoon.x &&
+      morning.y > noon.y && noon.y < afternoon.y, 'the sun crosses the sky without a reload or phase change');
+    const sunset = await sample('16:38'), late = await sample('17:10');
+    ok(sunset.phase === 'dusk' && sunset.x > .75 && sunset.y < late.y && late.dim > sunset.dim,
+      'the sun sets on the opposite ridge and the valley dims');
+    ok(!errors.length && !await p.locator('#sky-gl').count(), 'CSS scenery works without a WebGL canvas or page errors');
     await ctx.close();
   }
 
@@ -185,11 +221,22 @@ let b;
   ok((await S()).running, 'and the sky runs on home again');
 
   const lostOk = await p.evaluate(async () => {
-    const x = document.getElementById('ios-live-sky').getContext('webgl').getExtension('WEBGL_lose_context');
+    const canvas = document.getElementById('ios-live-sky');
+    const x = canvas.getContext('webgl').getExtension('WEBGL_lose_context');
     if (!x) return 'no extension';
-    x.loseContext(); await new Promise(r => setTimeout(r, 200));
+    // A software renderer may take over a second to deliver the loss. Wait for
+    // each event and let dispatch finish before asking the browser to restore.
+    const change = (event, trigger) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('No ' + event + ' event')), 5000);
+      canvas.addEventListener(event, () => {
+        clearTimeout(timer);
+        setTimeout(resolve, 0);
+      }, { once:true });
+      trigger();
+    });
+    await change('webglcontextlost', () => x.loseContext());
     const a = window.rudyLiveSky.state(), cls = document.documentElement.classList.contains('ios-live');
-    x.restoreContext(); await new Promise(r => setTimeout(r, 400));
+    await change('webglcontextrestored', () => x.restoreContext());
     const c = window.rudyLiveSky.state();
     return { lostOff: a.lost && !a.live && !cls, back: !c.lost && c.live && c.running };
   });
