@@ -221,11 +221,22 @@ let b;
   ok((await S()).running, 'and the sky runs on home again');
 
   const lostOk = await p.evaluate(async () => {
-    const x = document.getElementById('ios-live-sky').getContext('webgl').getExtension('WEBGL_lose_context');
+    const canvas = document.getElementById('ios-live-sky');
+    const x = canvas.getContext('webgl').getExtension('WEBGL_lose_context');
     if (!x) return 'no extension';
-    x.loseContext(); await new Promise(r => setTimeout(r, 200));
+    // A software renderer may take over a second to deliver the loss. Wait for
+    // each event and let dispatch finish before asking the browser to restore.
+    const change = (event, trigger) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('No ' + event + ' event')), 5000);
+      canvas.addEventListener(event, () => {
+        clearTimeout(timer);
+        setTimeout(resolve, 0);
+      }, { once:true });
+      trigger();
+    });
+    await change('webglcontextlost', () => x.loseContext());
     const a = window.rudyLiveSky.state(), cls = document.documentElement.classList.contains('ios-live');
-    x.restoreContext(); await new Promise(r => setTimeout(r, 400));
+    await change('webglcontextrestored', () => x.restoreContext());
     const c = window.rudyLiveSky.state();
     return { lostOff: a.lost && !a.live && !cls, back: !c.lost && c.live && c.running };
   });
