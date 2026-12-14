@@ -10818,7 +10818,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v473';
+const APP_VERSION = 'v474';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -18379,7 +18379,8 @@ html:not(.ios) body.sky:not(.lg):not(.sky-gl) #sky-scene > .sky-cloud{
 html:not(.ios) body.sky:not(.lg):not(.sky-gl) #sky-scene > .sky-cloud:nth-of-type(even){scale:-1 .65;}
 html:not(.ios) body.sky:not(.lg) #sky-scene > .sky-terrain{
   display:block; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 43%;
-  filter:brightness(var(--terrain-light,.90)) saturate(var(--terrain-sat,1.09)) sepia(var(--terrain-warm,.07));
+  filter:contrast(var(--terrain-contrast,1.18)) brightness(var(--terrain-light,.96))
+          saturate(var(--terrain-sat,1.11)) sepia(var(--terrain-warm,.11));
   opacity:var(--terrain-opacity,1);
 }
 html:not(.ios) body.sky:not(.lg) #sky-scene > .sky-haze{
@@ -18388,20 +18389,40 @@ html:not(.ios) body.sky:not(.lg) #sky-scene > .sky-haze{
   background:
     linear-gradient(var(--blue-hour),var(--blue-hour)),
     radial-gradient(ellipse 85% 22% at 8% 12%,rgba(9,28,59,.36),transparent),
-    radial-gradient(ellipse 62% 23% at var(--sun-side,var(--rx)) 44%,var(--ridge-glow,rgba(255,235,188,.15)),transparent),
-    linear-gradient(transparent 12%,var(--ridge-air,rgba(195,222,242,.32)) 43%,transparent 72%),
-    linear-gradient(transparent 56%,rgba(15,21,36,.25));
+    radial-gradient(ellipse 69% 23% at var(--sun-side,var(--rx)) 46%,var(--ridge-glow,transparent),transparent),
+    linear-gradient(transparent 27%,var(--ridge-air,rgba(195,222,242,.18)) 43%,transparent 72%),
+    linear-gradient(transparent 50%,rgba(12,19,34,.28));
 }
-body.sky[data-sky="dawn"]{
-  --terrain-light:.66; --terrain-warm:.24; --sun-side:20%;
-  --ridge-glow:rgba(255,207,139,.38); --ridge-air:rgba(255,176,150,.22);
+/* A low sun lights the slope facing it. Match the masks to the 780×1170 terrain
+   and its cover crop. Fade with elevation, including across dawn/day/dusk. */
+html:not(.ios) body.sky:not(.lg) #sky-scene[data-horizon]{
+  --low-sun:clamp(0,calc((var(--ridge-y) - .29)*10),1);
+  --terrain-contrast:calc(1.18 + .23*var(--low-sun));
+  --terrain-light:calc(.96 - .50*var(--low-sun));
+  --terrain-warm:calc(.11 + .16*var(--low-sun));
+  --ridge-air:rgba(calc(195 + 45*var(--low-sun)),calc(222 - 65*var(--low-sun)),calc(242 - 117*var(--low-sun)),.18);
 }
-body.sky[data-sky="dusk"]{
-  --terrain-light:.54; --terrain-warm:.32; --sun-side:80%;
-  --ridge-glow:rgba(255,166,79,.38); --ridge-air:rgba(232,125,116,.22);
+html:not(.ios) body.sky:not(.lg) #sky-scene[data-horizon="east"]{
+  --sun-side:20%;
+  --ridge-glow:rgba(255,190,117,calc(.29*var(--low-sun)));
+  --light-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='780' height='1170'%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='3.3'/%3E%3C/filter%3E%3Cpath filter='url(%23b)' d='M780 589L714 605 684 612 653 632 622 628 603 641 568 654 534 677 501 695 420 717 375 715 320 717 289 712 312 722 343 723 355 728 382 727 419 737 452 735 492 721 525 703 575 685 593 669 637 652 658 651 705 624 780 614Z M780 633L751 655 666 675 562 715 534 723 490 734 437 751 377 764 351 766 288 797 261 801 331 815 398 808 418 811 453 801 486 775 553 773 565 764 612 760 635 751 701 753 722 736 757 736 780 729Z M780 846L733 850 703 858 665 862 600 886 486 899 351 946 465 937 485 929 541 928 616 903 667 910 715 891 780 899Z'/%3E%3C/svg%3E");
 }
+html:not(.ios) body.sky:not(.lg) #sky-scene[data-horizon="west"]{
+  --sun-side:80%;
+  --ridge-glow:rgba(255,151,82,calc(.30*var(--low-sun)));
+  --light-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='780' height='1170'%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='3.3'/%3E%3C/filter%3E%3Cpath filter='url(%23b)' d='M0 539L43 549 67 557 84 578 108 594 117 616 138 631 150 634 170 660 180 669 204 669 237 697 285 709 328 716 368 715 404 717 390 723 347 726 303 721 298 724 265 719 257 722 232 712 224 716 183 692 145 698 112 676 94 678 52 663 0 661Z M0 700L85 728 116 782 222 798 250 806 286 818 329 823 406 842 438 845 412 850 339 840 288 837 256 828 243 843 208 837 187 841 113 805 69 803 35 793 0 797Z M0 858L85 875 130 893 171 896 233 914 317 932 352 946 262 930 222 928 189 921 172 925 121 919 58 902 0 901Z'/%3E%3C/svg%3E");
+}
+html:not(.ios) body.sky:not(.lg) #sky-scene[data-horizon] > .sky-haze::before{
+  content:""; position:absolute; inset:0;
+  -webkit-mask:var(--light-mask) center 43% / cover no-repeat;
+  mask:var(--light-mask) center 43% / cover no-repeat;
+  background:linear-gradient(rgba(255,218,147,.84) 52%,rgba(255,205,131,.76) 67%,rgba(255,190,126,.33) 75%,transparent 89%);
+  mix-blend-mode:overlay;
+  opacity:calc(var(--sun-strength,1)*min(var(--low-sun),clamp(0,(.44 - var(--ridge-y))*23,1)));
+}
+body.sky[data-sky-wx="cloudy"]{ --sun-strength:.45; }
 body.sky[data-sky="night"]{
-  --terrain-light:.25; --terrain-sat:.50; --terrain-opacity:.96;
+  --terrain-light:.25; --terrain-sat:.50; --terrain-opacity:.96; --terrain-contrast:1.12;
   --ridge-glow:transparent; --ridge-air:rgba(49,76,121,.33);
 }
 body.sky:not([data-sky="night"])[data-sky-wx="overcast"]{
@@ -19235,6 +19256,10 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       scene.style.setProperty('--ridge-x', x);
       scene.style.setProperty('--ridge-y', 1-height);
       scene.style.setProperty('--ridge-dim', dim);
+      // Direct light only, and only while the sun is near a ridge.
+      if(height < .71 && /^(clear|few|cloudy)$/.test(document.body.dataset.skyWx)){
+        scene.dataset.horizon = x < .5 ? 'east' : 'west';
+      } else scene.removeAttribute('data-horizon');
       if(GL.st && GL.st.weatherLook){
         GL.st.sunPos = [x,height];
         // WebKit can retain the preceding frame of a still sky. Repaint the
@@ -19366,7 +19391,8 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       'uniform vec2 uRes; uniform float uTime;',
       'uniform vec3 uTop,uMid,uBot,uLit,uShade,uSunCol;',
       'uniform float uCover,uCloudA,uSun,uStars,uMoon,uPhase,uMoonR,uRain,uWeatherLook;',
-      'uniform vec2 uSunPos,uMoonPos;',
+      'uniform vec2 uSunPos,uMoonPos,uWind;',
+      'uniform sampler2D uCloudNoise;',
       'float hash(vec2 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*(p.x+p.y));}',
       'float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);',
       ' return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}',
@@ -19408,44 +19434,63 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       ' col+=uSunCol*uSun*.12*exp(-length(p-sunP)*2.5);',
       ' return vec4(col*d,d);',
       '}',
-      '// Compress the view toward the distant ridges. The low sun disappears behind the terrain.',
+      'float bank(vec2 p){ return texture2D(uCloudNoise,p/16.).r; }',
+      '// Low sun: a longer path through warm aerosols below a cool zenith.',
       'vec3 mountainSky(vec2 uv,float asp,vec2 sp,vec3 sky){',
       ' vec2 p=vec2(uv.x*asp,uv.y);',
       ' float d=length(sp-p), y=uv.y-.49;',
-      ' float gold=1.-smoothstep(.61,.78,sp.y);',
-      ' float sun=uSun*smoothstep(.535,.58,sp.y);',
-      ' vec3 tint=mix(vec3(1.,.98,.88),vec3(1.,.64,.22),gold);',
-      ' float haze=1.-smoothstep(.56,.965,uv.y);',
-      ' vec3 rim=mix(vec3(.72,.83,.91),vec3(1.,.59,.27),gold);',
-      ' sky=mix(sky,rim,haze*.90*uSun);',
+      ' float gold=1.-smoothstep(.565,.719,sp.y);',
+      ' float sun=uSun*smoothstep(.532,.58,sp.y);',
+      ' float twilight=smoothstep(.481,.566,sp.y);',
+      ' vec3 tint=mix(vec3(1.,.98,.88),vec3(1.,.62,.235),gold);',
+      ' float mist=exp(-max(0.,y)*5.65);',
+      ' vec3 zenith=mix(vec3(.019,.22,.47),vec3(.058,.116,.265),gold);',
+      ' vec3 rim=mix(vec3(.88,.94,1.),vec3(.994,.51,.225),gold);',
+      ' vec3 airlight=mix(zenith,rim,mist);',
+      ' float forward=exp(-d*3.3);',
+      ' airlight+=mix(vec3(.18,.17,.16),vec3(.485,.23,.073),gold)*forward;',
+      ' airlight+=vec3(.345,.138,.089)*gold*exp(-abs(y-.108)*7.);',
+      ' sky=mix(sky,airlight*mix(vec3(.31,.50,.82),vec3(1.),twilight),uSun);',
       ' sky=mix(sky,uShade,.82*smoothstep(.57,.85,uCover));',
-      ' sky+=tint*sun*(.13*exp(-d*4.)+.33*exp(-d*15.)+.5*exp(-d*48.));',
-      ' sky+=vec3(1.,1.,.82)*sun*(1.-smoothstep(.008,.011,d))*1.5;',
-      ' if(y<.04) return sky;',
-      ' // Two distinct wind speeds. The thin veil recedes faster at the horizon.',
-      ' vec2 q=vec2(p.x-.5*asp,.56)/max(.06,y);',
-      ' vec2 drift=vec2(.012,.002)*uTime;',
-      ' float fade=smoothstep(.04,.225,y)*uCloudA;',
-      ' float wisps=fbm5(q*vec2(2.,3.6)+drift+3.1);',
-      ' sky=mix(sky,uLit,.27*smoothstep(.47,.71,wisps)*fade);',
-      ' vec2 st=q*2.55+drift*2.+vec2(4.12,3.4);',
-      ' vec2 w=st+.6*vec2(fbm3(st+2.),fbm3(st+19.));',
+      ' sky+=tint*sun*(.085*forward+.285*exp(-d*15.)+.83*exp(-d*70.));',
+      ' sky+=vec3(1.,1.,.86)*sun*(1.-smoothstep(.007,.0095,d))*1.78;',
+      ' if(y<.03) return sky;',
+      ' vec2 q=vec2(p.x-.5*asp,.58)/max(.075,y);',
+      ' float fade=smoothstep(.05,.19,y)*uCloudA;',
+      ' // Sheared cirrus high above the faster moving cloud bank.',
+      ' vec2 v=(q+vec2(q.y*.2,q.x*.31))*vec2(3.2,8.2)+uWind;',
+      ' float wisps=bank(v+vec2(.5,2.45)*bank(q*2.+uWind));',
+      ' vec3 veil=mix(uLit,mix(vec3(.92,.95,.98),vec3(1.,.77,.52),gold),uSun);',
+      ' sky=mix(sky,veil,.22*smoothstep(.46,.706,wisps)*fade);',
+      ' vec2 st=q*vec2(2.25,2.55)+uWind*2.+vec2(4.12,3.4);',
+      ' st+=.36*vec2(bank(st*2.+.5),bank(st*2.+2.71));',
+      ' float th=.656-.364*uCover;',
+      ' vec3 dir=normalize(vec3(sp.x-asp*.5,.58,sp.y-.49));',
+      ' vec3 shade=mix(uShade,mix(vec3(.35,.47,.62),vec3(.202,.174,.252),gold),uSun);',
+      ' vec3 lit=mix(uLit,mix(vec3(1.08,1.05,1.016),vec3(1.24,.638,.32),gold),uSun);',
+      ' vec3 shimmer=tint*sun*exp(-d*4.);',
+      ' // Integrate light front to back. Thick cores shadow the layers behind them.',
+      ' vec3 acc=vec3(0.);',
+      ' float through=1.;',
       '#ifdef ULTRA',
-      ' float field=fbm6(w);',
+      ' const int layers=3;',
       '#else',
-      ' float field=fbm5(w)+.05*noise(w*31.);',
+      ' const int layers=2;',
       '#endif',
-      ' float th=.76-.51*uCover;',
-      ' float density=smoothstep(th-.055,th+.085,field);',
-      ' if(density<.001) return sky;',
-      ' // Sample back toward the light for shaded cores and brighter edges.',
-      ' vec2 dir=normalize(vec2(sp.x-p.x,p.y-sp.y)+.0001)*.09;',
-      ' float sunward=fbm5(w+dir);',
-      ' float back=fbm3(w+dir*3.);',
-      ' float light=clamp(.8+(field-sunward)*2.9-.55*smoothstep(th-.06,th+.10,back),0.,1.);',
-      ' vec3 cl=mix(uShade,uLit,light);',
-      ' cl+=tint*sun*((1.-density)*.60+.14)*exp(-d*4.);',
-      ' return mix(sky,cl,density*fade);',
+      ' for(int i=0;i<layers;i++){',
+      '  float h=(float(i)+.5)/float(layers);',
+      '  vec2 point=st+q*h*.135;',
+      '  float f=.785*bank(point)+.215*bank(point*5.+8.);',
+      '  float mass=max(0.,f-th-.14*h*h);',
+      '  float shadow=bank(point+dir.xy*.14);',
+      '  float bright=clamp(.73+2.1*(f-shadow)+.26*h-.57*smoothstep(th-.055,th+.065,shadow),0.,1.);',
+      '  vec3 cl=mix(shade,lit,bright);',
+      '  cl+=shimmer*(.075+.48*bright);',
+      '  float absorb=1.-exp(-mass*(62./float(layers)));',
+      '  acc+=through*absorb*cl;',
+      '  through*=1.-absorb;',
+      ' }',
+      ' return mix(sky,acc+sky*through,fade*(1.-.18*mist));',
       '}',
       '// v330 rain: wind-slanted streaks, bright leading drop + fading tail, ~1.3px wide at any resolution',
       'float rainLayer(vec2 p, float sc, float spd, float seed, float len, float wpx){',
@@ -19707,12 +19752,39 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       parts.gold.classList.toggle('on', on);
       parts.gold.style.opacity = on ? '1' : '0';
     }
+    // Bake five octaves into one seamless 64 KiB density map per weather
+    // context. The shader reuses this map at each depth and on later frames.
+    function fillCloudTile(gl){
+      var random = rng(9017), samples = new Float32Array(256*256), tile = new Uint8Array(256*256);
+      for(var i=0;i<samples.length;i++) samples[i] = random();
+      for(var n=16, amp=99;n<=256;n*=2, amp*=.66){
+        var scale = n/256;
+        for(var y=0;y<256;y++){
+          var row = Math.floor(y*scale), a = row*n, b = ((row+1)%n)*n, fy = y*scale-row;
+          fy = fy*fy*(3-2*fy);
+          for(var x=0;x<256;x++){
+            var l = Math.floor(x*scale), r = (l+1)%n, fx = x*scale-l;
+            fx = fx*fx*(3-2*fx);
+            var lo = samples[a+l]*(1-fx) + samples[a+r]*fx;
+            var hi = samples[b+l]*(1-fx) + samples[b+r]*fx;
+            tile[256*y+x] += Math.round(amp*(lo+(hi-lo)*fy));
+          }
+        }
+      }
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,256,256,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,tile);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_NEAREST);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      GL.cloudReady = true;
+    }
     function glInit(){
       if(GL.ok || GL.dead) return GL.ok;
       try {
         var cvs = document.createElement('canvas'); cvs.id = 'sky-gl';
         scene.insertBefore(cvs, scene.firstChild);
-        var gl = cvs.getContext('webgl', { alpha:false, antialias:false, depth:false, powerPreference:'low-power', preserveDrawingBuffer:false });
+        // On a still sky WebKit may composite after the last draw. Retain only
+        // that frame for reduced motion. Animated skies keep the cheaper buffer.
+        var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var gl = cvs.getContext('webgl', { alpha:false, antialias:false, depth:false, powerPreference:'low-power', preserveDrawingBuffer:!!still });
         if(!gl) throw new Error('no webgl');
         function sh(type, src){ var o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
           if(!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
@@ -19723,7 +19795,13 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
         var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
         var loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-        ['uRes','uTime','uTop','uMid','uBot','uLit','uShade','uSunCol','uCover','uCloudA','uSun','uStars','uMoon','uPhase','uMoonR','uRain','uSunPos','uMoonPos','uWeatherLook']
+        // The shared shader needs a complete sampler on unit zero even in
+        // Liquid Glass. Leave it at one pixel until the weather theme is used.
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,1,1,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,null);
+        GL.cloudReady = false;
+        GL.windEpoch = Date.now();
+        ['uRes','uTime','uTop','uMid','uBot','uLit','uShade','uSunCol','uCover','uCloudA','uSun','uStars','uMoon','uPhase','uMoonR','uRain','uSunPos','uMoonPos','uWeatherLook','uWind']
           .forEach(function(n){ GL.u[n] = gl.getUniformLocation(pr, n); });
         cvs.addEventListener('webglcontextlost', function(e){ e.preventDefault(); glKill('context lost'); glRevive(); });
         GL.gl = gl; GL.cvs = cvs; GL.cw = GL.ch = 0; GL.prog = pr; GL.ok = true; GL.t0 = performance.now(); GL.pz = 0;   // v377: cw/ch = this canvas's size (a rebuilt canvas starts unsized)
@@ -19782,6 +19860,13 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       } catch(_){}
       gl.uniform2f(u.uRes, GL.cw, GL.ch);
       gl.uniform1f(u.uTime, st.still ? 20. : (now - GL.t0)/1000);
+      if(st.weatherLook){
+        // Eight tile widths across and one along the valley in 11 hours.
+        // Repeat seamlessly across a reload. Reduced motion freezes this position.
+        var cycle = 11*3600000, time = st.still ? st.stillAt : GL.windEpoch + (now - GL.t0);
+        var wind = (time % cycle) * 128/cycle;
+        gl.uniform2f(u.uWind, wind%16, wind/8);
+      }
       gl.uniform3fv(u.uTop, st.top); gl.uniform3fv(u.uMid, st.mid); gl.uniform3fv(u.uBot, st.bot);
       gl.uniform3fv(u.uLit, st.lit); gl.uniform3fv(u.uShade, st.shade); gl.uniform3fv(u.uSunCol, st.sunCol);
       gl.uniform1f(u.uCover, st.cover); gl.uniform1f(u.uCloudA, st.cloudA); gl.uniform1f(u.uSun, st.sun);
@@ -19799,10 +19884,20 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       // what makes a scroll hitch. On resume the time origin moves by the length of the hold, so the
       // clouds carry on from where they stopped (no jump), and the hold isn't counted as a slow frame.
       // Not in rain/storm: the falling rain is drawn by this shader and would visibly freeze.
-      var hold = !(GL.st && GL.st.rain > 0) && (now - (window.__rudyScrollAt || -1e9) < 180 || now < (window.__rudyBusyUntil || 0));   // v400: also while a page is changing
+      // A requested still has no animation loop to retry a skipped draw.
+      var st = GL.st, stillSky = st && st.still && st.weatherLook;
+      var hold = !stillSky && !(st && st.rain > 0) && (now - (window.__rudyScrollAt || -1e9) < 180 || now < (window.__rudyBusyUntil || 0));
+      // Leave the compositor free for the thumb and its 250 ms return, even on
+      // slow frames. Observe the slider's existing class without measuring it.
+      if(st && st.slider && !st.still && !st.rain){
+        var dragging = st.slider.classList.contains('is-dragging');
+        if(st.dragging && !dragging) st.slideUntil = now + 380;
+        st.dragging = dragging;
+        hold = hold || dragging || now < st.slideUntil;
+      }
       if(hold){ if(!GL.pz) GL.pz = now; }
       else if(GL.pz){ GL.t0 += now - GL.pz; GL.pz = 0; GL.last = 0; }
-      if(!hold && now - GL.last >= (window.__rudyUltra ? 33 : 40)){   // ≤25 fps: clouds drift slowly (Ultra ≤30)
+      if(!hold && (stillSky || now - GL.last >= (window.__rudyUltra ? 33 : 40))){   // ≤25 fps: clouds drift slowly (Ultra ≤30)
         var gap = GL.last ? now - GL.last : 40;
         glDraw(now); GL.last = now; GL.frames++;
         // GPU overload shows up as long gaps between frames. Sustained: first
@@ -19832,6 +19927,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       // owner's choice: clouds always present (cover ≥ .36), heavier with real weather
       var COVER = { clear:.36, few:.42, cloudy:.56, overcast:.8, fog:.6, rain:.86, storm:.9 };
       var weatherLook = skyOn() ? 1 : 0;
+      if(weatherLook && !GL.cloudReady) fillCloudTile(GL.gl);
       var lit = night ? [.42,.46,.58] : wet ? [.66,.74,.86] : grey ? [.78,.8,.84] : low ? (ph === 'dusk' ? [1,.78,.62] : [1,.84,.8]) : weatherLook ? [.91,.94,.97] : [1,1,1];
       var shade = night ? [.12,.14,.22] : wet ? [.24,.31,.45] : grey ? [.4,.43,.5] : low ? [.4,.3,.44] : weatherLook ? [.43,.51,.64] : [.52,.62,.78];
       // v330: rain/storm skies go deep stormy blue instead of flat grey
@@ -19842,6 +19938,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       var mq = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       GL.st = {
         top:hex3(c[0]), mid:hex3(c[1]), bot:hex3(c[2]), lit:lit, shade:shade, weatherLook:weatherLook,
+        slider: weatherLook ? document.getElementById('slide-action') : null, slideUntil:0,
         sunCol: low ? [1,.72,.45] : [1,.96,.86],
         cover: COVER[kind] || .36, cloudA: night ? .55 : .92,
         sun: weatherLook ? (!night && sunAmt === 1 ? 1 : 0) : (ph === 'day' ? sunAmt : low ? sunAmt*.8 : 0),
@@ -19849,7 +19946,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
         stars: night && !wet ? Math.max(0, 1 - (COVER[kind]||0)*.6) : 0,
         moon: night ? (wet || kind === 'overcast' ? 0 : 1) : 0,
         rain: wet ? (kind === 'storm' ? 1 : .8) : 0,
-        phase: moonPhase(), still: !!mq, storm: kind === 'storm', low: low, ph: ph
+        phase: moonPhase(), still: !!mq, stillAt: Date.now(), storm: kind === 'storm', low: low, ph: ph
       };
       document.body.classList.add('sky-gl');
       try { if(parts.moonc){ drawMoon(parts.moonc, GL.st.phase); parts.moonc.style.opacity = String(GL.st.moon); } } catch(_){}

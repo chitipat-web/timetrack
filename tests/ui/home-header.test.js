@@ -46,6 +46,15 @@ let b;
           const prog = this.getParameter(this.CURRENT_PROGRAM), u = this.getUniformLocation(prog,'uWeatherLook');
           if(!u) return out;
           const grade = this.getUniform(prog,u);
+          if(grade === 1) window.__skyDraws = (window.__skyDraws || 0) + 1;
+          if(grade === 1 && !window.__windMoved){
+            const loc = this.getUniformLocation(prog,'uWind');
+            if(loc){
+              const wind = this.getUniform(prog,loc);
+              if(!window.__windStart) window.__windStart = [...wind];
+              else window.__windMoved = wind.some((v,i) => v !== window.__windStart[i]);
+            }
+          }
           if(!window.__weatherFrame || window.__weatherFrame.grade !== grade){
             const color = new Uint8Array(4);
             this.readPixels(Math.round(this.drawingBufferWidth*.44),Math.round(this.drawingBufferHeight*.68),1,1,this.RGBA,this.UNSIGNED_BYTE,color);
@@ -74,8 +83,8 @@ let b;
     });
     const haze = p.locator('#sky-scene > .sky-haze');
     const light = () => haze.evaluate(e => {
-      const cs = getComputedStyle(e);
-      return { image:cs.backgroundImage, display:cs.display, pointer:cs.pointerEvents,
+      const cs = getComputedStyle(e), slope = getComputedStyle(e,'::before');
+      return { image:cs.backgroundImage, display:cs.display, pointer:cs.pointerEvents, lit:slope.content !== 'none',
         side:cs.getPropertyValue('--sun-side').trim(), glow:cs.getPropertyValue('--ridge-glow').trim() };
     });
     const day = await light();
@@ -86,6 +95,17 @@ let b;
       const sun = classic.frame && classic.frame.sun;
       ok(x > .5 && x < .8 && y < .35 && sun && Math.abs(sun[0]-x) < .001 && Math.abs(sun[1]+y-1) < .001,
         'afternoon light and the WebGL sun agree above the right ridge');
+      const pausedAt = await p.evaluate(() => {
+        document.getElementById('slide-action').classList.add('is-dragging');
+        return window.__skyDraws;
+      });
+      await p.waitForTimeout(300);
+      const held = await p.evaluate(() => {
+        document.getElementById('slide-action').classList.remove('is-dragging');
+        return window.__skyDraws;
+      });
+      await p.waitForFunction(n => window.__skyDraws > n, held, {timeout:10000});
+      ok(pausedAt > 0 && held === pausedAt, 'clouds pause while dragging the clock slider and resume after its return');
     }
     const clearLook = await look();
     for (const phase of ['dawn', 'dusk']) {
@@ -103,7 +123,8 @@ let b;
       document.dispatchEvent(new Event('visibilitychange'));
     },wx(at, 95, 100));
     const stormLook = await look();
-    ok((await light()).glow === 'transparent', 'storm clouds suppress the sunset glow');
+    const storm = await light();
+    ok(storm.glow === 'transparent' && !storm.lit, 'storm clouds suppress the sunset glow and direct light on the slopes');
     ok(await p.evaluate(() => document.body.dataset.skyWx === 'storm') && stormLook.filter !== clearLook.filter,
       'a new cached weather code changes the mountain lighting without a reload');
     await p.evaluate(cached => {
@@ -112,10 +133,12 @@ let b;
       document.dispatchEvent(new Event('visibilitychange'));
     },wx(at, 2, 55));
     const nightLook = await look();
-    ok((await light()).glow === 'transparent', 'night has no sunlight');
+    const night = await light();
+    ok(night.glow === 'transparent' && !night.lit, 'night has no sunlight');
     ok(nightLook.filter !== stormLook.filter && Number(nightLook.opacity)<1, 'mountains dim at night');
     if(classic.gl){
       ok(classic.frame && classic.frame.grade === 1 && classic.frame.color.slice(0,3).some(x=>x>20), 'legacy mode draws the scoped new shader and non-empty pixels');
+      ok(await p.evaluate(() => window.__windMoved), 'the cloud field advances while the weather sky is running');
       await p.evaluate(() => themePick('glass'));
       await p.waitForFunction(() => !!window.__weatherFrame && window.__weatherFrame.grade === 0,null,{timeout:10000});
       ok(await p.evaluate(() => document.body.classList.contains('lg')), 'switching to Liquid Glass opts out of the new grading immediately');
@@ -127,6 +150,25 @@ let b;
     ok((await look()).display === 'none', 'the mountains are hidden outside the selected legacy theme');
     ok(!errors.length, 'no page errors from the legacy sky ' + JSON.stringify(errors.slice(0,2)));
     await ctx.close();
+
+    if(classic.gl){
+      section('a still valley during a busy first paint');
+      const reduced = { newContext: opts => b.newContext({ ...opts, reducedMotion:'reduce' }) };
+      const start = D+'T16:10:00+02:00';
+      const still = await openApp(reduced, { user: WORKER, time: start,
+        storage: sky(start, 0, 5, { rudy_ios:'0', tt_ui:'glass', tt_sky:'1' }),
+        init: () => { window.__rudyBusyUntil = performance.now()+60000; }
+      });
+      const frame = await still.p.evaluate(() => {
+        const gl = document.querySelector('#sky-gl')?.getContext('webgl');
+        if(!gl) return false;
+        const pixel = new Uint8Array(4);
+        gl.readPixels(Math.floor(gl.drawingBufferWidth*.5),Math.floor(gl.drawingBufferHeight*.75),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+        return performance.now() < window.__rudyBusyUntil && pixel.slice(0,3).some(v => v > 20);
+      });
+      ok(frame && !still.errors.length, 'reduced motion leaves a visible frame even while page transitions pause animation');
+      await still.ctx.close();
+    }
   }
 
   section('mountain daylight without WebGL, phone set to Bangkok');
@@ -141,17 +183,26 @@ let b;
       return p.evaluate(() => {
         document.dispatchEvent(new Event('visibilitychange'));
         const s = document.querySelector('#sky-scene .sky-sun'), r = s.getBoundingClientRect();
+        const slope = getComputedStyle(document.querySelector('.sky-haze'),'::before');
         return { x:(r.left+r.width/2)/innerWidth, y:(r.top+r.height/2)/innerHeight,
+          mask:slope.maskImage, light:slope.content === 'none' ? 0 : Number(slope.opacity),
           phase:document.body.dataset.sky, dim:Number(getComputedStyle(s).getPropertyValue('--ridge-dim')) };
       });
     };
     const early = await sample('06:00'), sunrise = await sample('06:18');
     ok(early.phase === 'dawn' && early.dim > 0 && sunrise.dim === 0 && sunrise.y < early.y && sunrise.x < .25,
       'the valley brightens at the cached Israel sunrise');
+    const east = await sample('06:45'), before = await sample('07:02'), after = await sample('07:03');
+    ok(early.light === 0 && east.light > .9 && before.phase === 'dawn' && after.phase === 'day' &&
+      before.light > after.light && after.light > .5 && before.light-after.light < .03,
+      'the sun reaches the opposite slope gradually and keeps lighting it across the dawn/day boundary');
     const morning = await sample('08:00'), noon = await sample('11:30'), afternoon = await sample('15:00');
     ok([morning,noon,afternoon].every(s => s.phase === 'day') && morning.x < noon.x && noon.x < afternoon.x &&
       morning.y > noon.y && noon.y < afternoon.y, 'the sun crosses the sky without a reload or phase change');
-    const sunset = await sample('16:38'), late = await sample('17:10');
+    const west = await sample('16:10'), sunset = await sample('16:38'), late = await sample('17:10');
+    ok(east.mask !== 'none' && west.mask !== 'none' && east.mask !== west.mask &&
+      noon.light === 0 && west.light > .5 && late.light === 0,
+      'different slopes catch low morning and evening light, with no grazing light at noon or after sunset');
     ok(sunset.phase === 'dusk' && sunset.x > .75 && sunset.y < late.y && late.dim > sunset.dim,
       'the sun sets on the opposite ridge and the valley dims');
     ok(!errors.length && !await p.locator('#sky-gl').count(), 'CSS scenery works without a WebGL canvas or page errors');
