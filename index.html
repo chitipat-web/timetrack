@@ -10829,7 +10829,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v476';
+const APP_VERSION = 'v477';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -24853,6 +24853,10 @@ html.look-locked .look-lock-note{ display:block; }
 body.dark.sky .emp-look{ color-scheme:dark; }
 .emp-look > span{ flex:none; white-space:nowrap; }
 .emp-look select{ flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:var(--text); background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:3px 6px; max-width:100%; }
+@media (max-width:374px){
+  body.dark.sky .emp-look{ display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
+  body.dark.sky .emp-look select{ width:100%; padding-inline:3px; }
+}
 </style>
 <script>
 // The team uses the classic sky unless an admin assigns a different look or

@@ -79,6 +79,19 @@ team.push(newcomer);
           'the admin sees dark selectors set to the team sky and can release and restore one person');
         ok(JSON.stringify(view.writes) === JSON.stringify([['employees/u2/teamLook','self'],['employees/u2/teamLook',null]]),
           'only the selected member’s override is written');
+        await p.setViewportSize({ width: 320, height: 640 });
+        await p.evaluate(() => showPage('settings', document.querySelector('.nav-btn[data-page="more"]')));
+        await p.locator('#emp-list-settings .emp-look:not(.emp-mail) select').first().waitFor({ state: 'visible' });
+        const fits = await p.evaluate(() => {
+          const menus = document.querySelectorAll('#emp-list-settings .emp-look:not(.emp-mail) select');
+          const ctx = document.createElement('canvas').getContext('2d');
+          return document.documentElement.scrollWidth <= innerWidth && [...menus].every(s => {
+            const style = getComputedStyle(s);
+            ctx.font = style.fontSize + ' ' + style.fontFamily;
+            return s.clientWidth >= ctx.measureText(s.selectedOptions[0].textContent).width + 20; // native arrow
+          });
+        });
+        ok(fits, 'at 320 px the theme name and selection arrow fit beside the admin actions');
       } else {
         ok(view.count === 0 && !view.writes.length, 'no admin picker or write access');
       }
