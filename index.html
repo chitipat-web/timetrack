@@ -2765,13 +2765,24 @@ window.ICO = (function(){ var P = {clock:'<circle cx="12" cy="12" r="9"/><path d
 // v378: "ลองหน้าตาใหม่" — the iPhone-style look, per device (rudy_ios is a local-only key, never synced).
 // Read before anything paints. While it is on, the heavy looks (sky, Ultra, Liquid Glass, cinematic
 // effects) stay off: the new look is built on the plain corporate theme underneath.
-// v380: an admin can lock a person's look (employees/{uid}/look); this device keeps a copy in rudy_look_lock
-// so the locked look is on screen before anything paints. A lock wins over the device's own choice.
-(function(){ try {
-  var L = localStorage.getItem('rudy_look_lock'); if(!/^(glass|corp|sky|ios)$/.test(L || '')) L = '';
-  if(L){ window.__rudyLock = L; document.documentElement.classList.add('look-locked'); }
-  if(L ? L === 'ios' : localStorage.getItem('rudy_ios') === '1'){ window.__rudyIOS = true; document.documentElement.classList.add('ios'); }
-} catch(e){} })();
+// Start the whole team on the classic sky, even before sign-in or offline.
+// Only a later admin choice in teamLook overrides it. Keep the old look and
+// rudy_look_lock untouched so deploying this change needs no profile writes.
+var rudyTeamLook = {
+  resolve: function(v){ return v === 'self' || v === 'glass' || v === 'corp' || v === 'ios' ? v : 'sky'; },
+  cached: function(){
+    try { return this.resolve(localStorage.getItem('rudy_team_look')); } catch(e){ return 'sky'; }
+  }
+};
+(function(){
+  var L = rudyTeamLook.cached();
+  if(L !== 'self'){ window.__rudyLock = L; document.documentElement.classList.add('look-locked'); }
+  try {
+    if(L === 'ios' || (L === 'self' && localStorage.getItem('rudy_ios') === '1')){
+      window.__rudyIOS = true; document.documentElement.classList.add('ios');
+    }
+  } catch(e){}
+})();
 // v323 battery saver: read once, before any heavy effect starts
 (function(){ try {
   // v387: Ultra is on by default for the Liquid Glass look (the owner's look) when the person has never
@@ -10818,7 +10829,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v474';
+const APP_VERSION = 'v477';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -19213,7 +19224,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       dusk:  ['#2A2A5C','#6E4A7E','#C77A56','rgba(40,20,50,0.30)','rgba(40,20,50,0.36)','rgba(40,20,50,0.20)','rgba(55,32,70,0.95)'],
       night: ['#070B1C','#121A3A','#23305E','rgba(255,255,255,0.08)','rgba(255,255,255,0.12)','rgba(255,255,255,0.05)','rgba(18,26,56,0.95)']
     };
-    // v280: the corporate theme is the default; the sky is opt-in (tt_sky='1')
+    // The team setting takes precedence over a personal tt_sky preference.
     function skyOn(){ if(window.__rudyIOS) return false; if(window.__rudyLock) return window.__rudyLock === 'sky'; try { return localStorage.getItem('tt_sky') === '1'; } catch(e){ return false; } }   // v378: no sky in the iPhone look · v380: admin lock
     // v285: the weather sky is also the wallpaper of the Liquid Glass theme
     function skyBg(){ return skyOn() || uiTheme() === 'glass'; }
@@ -19962,6 +19973,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
     document.addEventListener('scroll', function(){ window.__rudyScrollAt = performance.now(); }, { passive:true, capture:true });
     var _starRz = 0;   // v316: keep the star canvas sharp after a rotation / resize
     window.addEventListener('resize', function(){ clearTimeout(_starRz); _starRz = setTimeout(function(){ try { if(parts.starc && GL.st && GL.st.stars > 0) drawStars(parts.starc); if(parts.dropc && GL.st && GL.st.rain > 0) drawDrops(parts.dropc); } catch(_){} }, 300); });
+    var skyStart;
     function paint(){
       var b = document.body; if(!b) return;
       var min = israelNow().min, sun = sunTimes();
@@ -19971,6 +19983,21 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       var root = document.documentElement;
       names.forEach(function(n,i){ root.style.setProperty(n, c[i]); });
       b.setAttribute('data-sky', ph);
+      // Don't start drawing the team's sky behind the full-screen loading animation.
+      // The overlay can fade out or be removed immediately after sign-in.
+      var cover = window.__rudyLock === 'sky' && document.getElementById('init-overlay');
+      if(cover && cover.dataset.hiding !== '1'){
+        if(!skyStart){
+          skyStart = new MutationObserver(function(){
+            if(cover.isConnected && cover.dataset.hiding !== '1') return;
+            skyStart.disconnect(); skyStart = null;
+            if(skyOn()) paint();
+          });
+          skyStart.observe(cover, {attributes:true, attributeFilter:['data-hiding']});
+          skyStart.observe(cover.parentNode, {childList:true});
+        }
+        return;
+      }
       try {
         renderScene(ph);
         if(skyOn()) positionRidgeSun(ph, min, sun);
@@ -19987,6 +20014,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       if(btn) btn.textContent = 'ธีม: ' + name[cur] + ' · แตะเพื่อเปลี่ยนเป็น ' + name[next[cur]];
     }
     window.cycleTheme = function(){
+      if(window.__rudyLock) return;
       var cur = skyOn() ? 'sky' : uiTheme();
       try {
         if(cur === 'glass'){ localStorage.setItem('tt_ui','corp'); localStorage.setItem('tt_sky','0'); }
@@ -20062,6 +20090,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       }).catch(function(){ /* offline: keep last cached / fallback times */ });
     }
     window.toggleSky = function(){
+      if(window.__rudyLock) return;
       try { localStorage.setItem('tt_sky', skyOn() ? '0' : '1'); } catch(e){}
       apply();
       if(skyBg()) fetchWx(false);
@@ -22582,9 +22611,10 @@ html body:not(.corp) #page-settings .card .btn-primary:not(#_):active{ transform
 // v329 visual theme picker → drives the existing cycleTheme() (no new theme logic)
 (function(){
   'use strict';
-  function cur(){ try { if(localStorage.getItem('tt_sky') === '1') return 'sky'; return localStorage.getItem('tt_ui') === 'corp' ? 'corp' : 'glass'; } catch(e){ return 'glass'; } }
+  function cur(){ if(window.__rudyLock) return window.__rudyLock; try { if(localStorage.getItem('tt_sky') === '1') return 'sky'; return localStorage.getItem('tt_ui') === 'corp' ? 'corp' : 'glass'; } catch(e){ return 'glass'; } }
   function mark(){ var c = cur(); document.querySelectorAll('#theme-pick .tp').forEach(function(b){ var on = b.dataset.t === c; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
   window.themePick = function(t){
+    if(window.__rudyLock) return;
     for(var i = 0; i < 3 && cur() !== t; i++){ try { cycleTheme(); } catch(e){ break; } }
     mark();
   };
@@ -24820,32 +24850,33 @@ html.look-locked :is(#ios-btn, #theme-pick, #sky-btn){ display:none !important; 
 .look-lock-note{ display:none; font-size:13px; line-height:1.45; color:var(--text2); background:var(--surface2); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
 html.look-locked .look-lock-note{ display:block; }
 .emp-look{ display:flex; align-items:center; gap:6px; margin-top:6px; font-size:11px; color:var(--text2); }
+body.dark.sky .emp-look{ color-scheme:dark; }
 .emp-look > span{ flex:none; white-space:nowrap; }
 .emp-look select{ flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:var(--text); background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:3px 6px; max-width:100%; }
+@media (max-width:374px){
+  body.dark.sky .emp-look{ display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
+  body.dark.sky .emp-look select{ width:100%; padding-inline:3px; }
+}
 </style>
 <script>
-// v380: an admin can lock which look (background) a person sees.
-// Stored on the person's employee record (employees/{uid}/look = glass | corp | sky | ios; absent = they
-// choose). Each device keeps a copy in rudy_look_lock (local only) that the first script applies before
-// paint. When the record changes, the new look is applied by a reload — at once if the app was opened a
-// moment ago and not touched yet, otherwise the next time the app comes back to the screen, so a reload
-// never cuts into a check-in. Light / dark stays the person's own choice.
+// The team uses the classic sky unless an admin assigns a different look or
+// explicitly allows personal choice (teamLook = 'self'). The first script
+// applies the last known setting before paint. Later changes take effect
+// on a fresh, untouched screen or on return, so a reload never cuts into a check-in.
 (function(){
   'use strict';
   var NAMES = { glass:'Liquid Glass', corp:'องค์กร', sky:'ท้องฟ้าเดิม', ios:'หน้าตาใหม่ (แบบ iPhone)' };
   var t0 = Date.now(), touched = false, pending = false;
   ['pointerdown', 'keydown', 'touchstart'].forEach(function(t){ document.addEventListener(t, function(){ touched = true; }, { passive:true, capture:true }); });
-  function valid(v){ return /^(glass|corp|sky|ios)$/.test(v || '') ? v : ''; }
-  function stored(){ try { return valid(localStorage.getItem('rudy_look_lock')); } catch(e){ return ''; } }
   function wanted(){
     if(typeof curUser === 'undefined' || !curUser || !curUser.id) return null;          // not signed in yet: unknown
     var me = (typeof employees !== 'undefined' && Array.isArray(employees)) ? employees.find(function(e){ return e && e.id === curUser.id; }) : null;
     if(!me) return null;                                                                // no team list yet: unknown
-    return valid(me.look);
+    return rudyTeamLook.resolve(me.teamLook);
   }
   function note(){
     var n = document.getElementById('look-lock-note'), L = window.__rudyLock;
-    if(n && L){ var t = 'แอดมินกำหนดพื้นหลังของคุณเป็น “' + NAMES[L] + '” · โหมดมืด/สว่างยังเลือกเองได้'; if(n.textContent !== t) n.textContent = t; }
+    if(n && L) n.textContent = L === 'sky' ? 'ทีมใช้ธีม “ท้องฟ้าเดิม” ตามเวลาและสภาพอากาศในอิสราเอล' : 'แอดมินกำหนดพื้นหลังของคุณเป็น “' + NAMES[L] + '”';
   }
   function reload(){
     // never loop: at most one look reload per 15 s (a later return to the app tries again)
@@ -24856,11 +24887,12 @@ html.look-locked .look-lock-note{ display:block; }
   }
   function check(){
     var w = wanted(); if(w === null) return;
-    var onScreen = window.__rudyLock || '';
-    if(w === stored() && w === onScreen) return;
-    if(w !== stored()){ try { if(w) localStorage.setItem('rudy_look_lock', w); else localStorage.removeItem('rudy_look_lock'); } catch(e){ return; } }
+    if(w !== rudyTeamLook.cached()){
+      try { if(w === 'sky') localStorage.removeItem('rudy_team_look'); else localStorage.setItem('rudy_team_look', w); } catch(e){ return; }
+    }
+    if(w === (window.__rudyLock || 'self')){ pending = false; return; }
     if(Date.now() - t0 < 10000 && !touched){ reload(); return; }                        // just opened, untouched
-    if(!pending){ pending = true; try { showToast(w ? 'แอดมินเปลี่ยนพื้นหลังของคุณ — จะใช้เมื่อเปิดแอปครั้งถัดไป' : 'แอดมินให้คุณเลือกพื้นหลังเองแล้ว — จะใช้เมื่อเปิดแอปครั้งถัดไป', 'success'); } catch(e){} }
+    if(!pending){ pending = true; try { showToast(w === 'self' ? 'แอดมินให้คุณเลือกพื้นหลังเองแล้ว — จะใช้เมื่อเปิดแอปครั้งถัดไป' : 'แอดมินเปลี่ยนพื้นหลังของคุณ — จะใช้เมื่อเปิดแอปครั้งถัดไป', 'success'); } catch(e){} }
   }
   document.addEventListener('visibilitychange', function(){ if(!document.hidden && pending) reload(); });
   setInterval(function(){ if(!document.hidden) check(); }, 4000);
@@ -24868,29 +24900,30 @@ html.look-locked .look-lock-note{ display:block; }
   // admin: the picker shown under each person in Settings › จัดการพนักงาน
   window.rudyLookSelect = function(emp){
     if(typeof isAdmin !== 'function' || !isAdmin() || !emp) return '';
-    var cur = valid(emp.look), id = String(emp.id).replace(/[^A-Za-z0-9_-]/g, '');
+    var cur = rudyTeamLook.resolve(emp.teamLook), id = String(emp.id).replace(/[^A-Za-z0-9_-]/g, '');
     var opt = function(v, t){ return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + t + '</option>'; };
     return '<label class="emp-look"><span>พื้นหลัง</span><select onchange="rudySetEmpLook(\'' + id + '\', this.value)" aria-label="พื้นหลังของ ' + (typeof escHtml === 'function' ? escHtml(emp.name || '') : '') + '">'
-      + opt('', 'ให้เลือกเอง') + opt('glass', NAMES.glass) + opt('corp', NAMES.corp) + opt('sky', NAMES.sky) + opt('ios', NAMES.ios) + '</select></label>';
+      + opt('sky', NAMES.sky) + opt('self', 'ให้เลือกเอง') + opt('glass', NAMES.glass) + opt('corp', NAMES.corp) + opt('ios', NAMES.ios) + '</select></label>';
   };
   window.rudySetEmpLook = function(id, v){
     if(typeof isAdmin !== 'function' || !isAdmin()) return;
-    v = valid(v);
+    if(v !== rudyTeamLook.resolve(v)) return;
     var emp = employees.find(function(e){ return e && e.id === id; }); if(!emp) return;
-    var before = emp.look;
-    if(v) emp.look = v; else delete emp.look;
-    try { saveEmp(); } catch(e){}
-    var name = emp.name || '';
+    if(v === rudyTeamLook.resolve(emp.teamLook)) return;
+    function failed(e){
+      try { renderEmpListSettings(); } catch(_){}
+      try { showToast('บันทึกไม่สำเร็จ: ' + ((e && e.code) || 'ไม่มีสัญญาณ'), 'error'); } catch(_){}
+    }
     try {
-      db.ref('employees/' + id + '/look').set(v || null).then(function(){
-        try { showToast(v ? 'ล็อกพื้นหลังของ ' + name + ' เป็น ' + NAMES[v] + ' แล้ว' : name + ' เลือกพื้นหลังเองได้แล้ว', 'success'); } catch(e){}
-      }).catch(function(e){
-        if(before) emp.look = before; else delete emp.look;
-        try { saveEmp(); renderEmpListSettings(); } catch(_){}
-        try { showToast('บันทึกไม่สำเร็จ: ' + ((e && e.code) || 'ไม่มีสัญญาณ'), 'error'); } catch(_){}
-      });
-    } catch(e){}
-    if(curUser && id === curUser.id) setTimeout(check, 300);
+      // saveEmp() would push every employee record. Only write this one setting.
+      db.ref('employees/' + id + '/teamLook').set(v === 'sky' ? null : v).then(function(){
+        if(v === 'sky') delete emp.teamLook; else emp.teamLook = v;
+        try { localStorage.setItem('tt_emp', JSON.stringify(employees)); } catch(_){}
+        if(curUser && id === curUser.id) check();
+        var name = emp.name || '';
+        try { showToast(v === 'self' ? name + ' เลือกพื้นหลังเองได้แล้ว' : 'ล็อกพื้นหลังของ ' + name + ' เป็น ' + NAMES[v] + ' แล้ว', 'success'); } catch(_){}
+      }, failed);
+    } catch(e){ failed(e); }
   };
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', note); else note();
   setTimeout(check, 1500);
