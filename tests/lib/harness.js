@@ -118,13 +118,14 @@ function watchErrors(p) {
 }
 
 // Made-up team. The worker's name has markup in it on purpose: it must always show as text.
-const ADMIN = { id: 'a1', name: 'แอดมิน ทดสอบ', email: 'admin@example.com', role: 'admin', dept: 'ทั่วไป' };
-const WORKER = { id: 'u2', name: 'สมชาย <b>ทดลอง</b>', email: 'worker@example.com', role: 'employee', dept: 'Farm' };
-const WORKER2 = { id: 'u3', name: 'Test Three', email: 'three@example.com', role: 'employee', dept: '' };
+// These fixtures may choose their own look so the tests for other themes stay meaningful.
+const ADMIN = { id: 'a1', name: 'แอดมิน ทดสอบ', email: 'admin@example.com', role: 'admin', dept: 'ทั่วไป', teamLook: 'self' };
+const WORKER = { id: 'u2', name: 'สมชาย <b>ทดลอง</b>', email: 'worker@example.com', role: 'employee', dept: 'Farm', teamLook: 'self' };
+const WORKER2 = { id: 'u3', name: 'Test Three', email: 'three@example.com', role: 'employee', dept: '', teamLook: 'self' };
 
-// The owner's look: iOS style, dark. Other looks: { tt_ui: 'glass' } / { tt_dark: 'light' } etc.
-// The live sky (v446) is off here: drawn in software on a test machine it would slow every UI test down; it has its
-// own checks in ui/home-header.test.js ({ rudy_live_sky: '1' }).
+// Personal settings on a device before the team switched to the classic sky.
+// Startup and update tests use these preferences without an admin exception.
+// The iPhone look's live sky has its own checks in ui/home-header.test.js.
 const LOOK = { tt_ui: 'corp', tt_sky: '0', tt_dark: 'dark', rudy_ios: '1', rudy_fab_hint: '1', rudy_live_sky: '0' };
 
 // Opens index.html signed in as `user` with `records` and `employees`, Firebase offline. Returns { ctx, p, errors }.
@@ -136,7 +137,10 @@ async function openApp(browser, o) {
   await ctx.clock.install({ time: new Date(o.time) });
   if (!o.fixedClock) await ctx.clock.resume();
   const p = await ctx.newPage(); const errors = watchErrors(p);
-  await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, Object.assign({}, LOOK, o.storage));
+  const device = o.fresh ? {} : { ...LOOK };
+  if (!o.fresh && o.user.teamLook) device.rudy_team_look = o.user.teamLook;
+  Object.assign(device, o.storage);
+  await p.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, device);
   if (o.init) await p.addInitScript(o.init);   // a test's own script, run before the app's
   await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });   // a ceiling: 3 tries of a hung CDN download
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });

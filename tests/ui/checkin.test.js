@@ -8,12 +8,18 @@ const U = { id: 'u1', name: 'สมชาย ทดลอง', email: 'worker@ex
 const D = '2026-11-08', Y = '2026-11-07';   // Sun 8 Nov 2026 (Israel winter time, UTC+2); Sat 7 Nov
 
 async function boot(b, at, seed, tz = 'Asia/Jerusalem') {
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: tz });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: tz, reducedMotion: seed ? 'no-preference' : 'reduce' });
   await guardNetwork(ctx);
   await ctx.addInitScript(() => { localStorage.setItem('tt_ui', 'corp'); localStorage.setItem('tt_sky', '0'); localStorage.setItem('tt_dark', 'light'); });
   const p = await ctx.newPage(), errors = watchErrors(p), toasts = [];
   await p.exposeFunction('__toast', t => toasts.push(t));
-  await p.clock.setFixedTime(new Date(at));
+  if (seed) await p.clock.setFixedTime(new Date(at));
+  else {
+    // The app falls back to local records after 8 s offline. Keep the pending
+    // tap inside that window even if software rendering stalls a test runner.
+    await p.clock.install({ time: new Date(Date.parse(at) - 60000) });
+    await p.clock.pauseAt(new Date(at));
+  }
   // the readiness guard (Phase E) starts 0.8 s after the page loads; in real use sign-in takes longer, so the guard is
   // always up before the app starts — wait for it the same way
   // (ceilings, not waits: 3 tries of a hung CDN download — see guardNetwork; a page that never loads then fails here,
@@ -21,6 +27,7 @@ async function boot(b, at, seed, tz = 'Asia/Jerusalem') {
   const guard = p.waitForEvent('console', { predicate: m => /Readiness Guard active/.test(m.text()), timeout: 60000 });
   guard.catch(() => {});
   await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  if (!seed) await p.clock.fastForward(1000);  // install the guard
   await guard;
   await p.waitForFunction(() => typeof initApp === 'function' && typeof db !== 'undefined', null, { timeout: 30000 });
   await p.evaluate(([u, seed]) => {
@@ -33,7 +40,7 @@ async function boot(b, at, seed, tz = 'Asia/Jerusalem') {
     const cs = document.createElement('style'); cs.textContent = '#login-screen{display:none!important}'; document.head.appendChild(cs);
     if (seed) db.ref('records').set(seed).catch(() => {});
   }, [U, seed]);
-  await p.waitForTimeout(seed ? 1500 : 300);
+  if (seed) await p.waitForFunction(() => !document.body.classList.contains('ckg-not-ready'), null, { polling: 100 });
   return { ctx, p, errors, toasts };
 }
 const st = p => p.evaluate(() => ({
@@ -44,6 +51,15 @@ const st = p => p.evaluate(() => ({
 }));
 const at = (p, iso) => p.clock.setFixedTime(new Date(iso));
 async function slide(p) {   // a real pointer drag on the slide-to-act thumb
+  // The classic sky and the returning thumb can share a slow software renderer.
+  // Only measure once the thumb is back at the start and can receive the next drag.
+  await p.waitForFunction(() => {
+    const thumb = document.getElementById('slide-thumb'), track = document.getElementById('slide-action');
+    const r = thumb.getBoundingClientRect();
+    return Math.abs(r.left - track.getBoundingClientRect().left) < 7 &&
+      !thumb.getAnimations().some(a => a.transitionProperty === 'transform' && a.playState === 'running') &&
+      thumb.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }, null, { polling: 100 });
   const th = await p.locator('#slide-thumb').boundingBox(), tr = await p.locator('#slide-action').boundingBox();
   if (!th || !tr) return false;
   await p.mouse.move(th.x + th.width / 2, th.y + th.height / 2); await p.mouse.down();
@@ -57,6 +73,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   section('a split day with the slider, phone on Bangkok time');
   { const { ctx, p, errors, toasts } = await boot(b, D + 'T05:52:10+02:00', {}, 'Asia/Bangkok');
+    ok(await p.evaluate(() => document.body.matches('.sky:not(.lg):not(.corp)') && window.__rudyLock === 'sky'),
+      'the team sky is active despite an old corporate preference');
     let s = await st(p);
     ok(same(s.recs, []) && !s.inDis && s.outDis && s.slider === 'เลื่อนเพื่อเข้างาน' && s.ready, 'start: nothing yet, check-in ready');
     ok(await slide(p), 'slide → check in'); s = await st(p);
@@ -86,9 +104,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   section('a tap while the data is still loading');
   { const { ctx, p, errors, toasts } = await boot(b, D + 'T05:58:30+02:00', null);
     let s = await st(p); ok(!s.ready && same(s.recs, []), 'data not loaded yet: not ready');
-    await p.evaluate(() => document.getElementById('btn-in').click()); await p.waitForTimeout(400); s = await st(p);
+    await p.evaluate(() => document.getElementById('btn-in').click()); await p.clock.fastForward(400); s = await st(p);
     ok(same(s.recs, []) && /กำลังบันทึกเข้างาน/.test(s.slider) && /อัตโนมัติ/.test(s.hint), 'the tap is kept: "จะเข้างานให้อัตโนมัติเมื่อข้อมูลโหลดเสร็จ"');
-    await at(p, D + 'T05:58:36+02:00'); await p.evaluate(() => { db.ref('records').set({}).catch(() => {}); }); await p.waitForTimeout(1200); s = await st(p);
+    await p.clock.fastForward(4600);  // 05:58:36 Israel time, 6 s after opening
+    await p.evaluate(() => { db.ref('records').set({}).catch(() => {}); });
+    await p.clock.runFor(1200); s = await st(p);
     ok(s.ready && same(s.recs, [D + ' 05:58-OPEN']) && toasts.length === 1, 'data arrives → checked in at 05:58, once');
     ok(errors.length === 0, 'no page errors'); await ctx.close(); }
 

@@ -18,15 +18,18 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const { ok, section, finish, crash, launch, watchErrors, guardNetwork, INDEX, LOOK, BROWSER } = require('../lib/harness');
 
 const SRC = path.dirname(INDEX), SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'rudy-update-'));
-for (const f of ['index.html', 'sw.js', 'version.json', 'manifest.json', 'icon-192.png', 'icon-512.png'])
+// Serve the same sky image and precached sounds as the PWA, including on a slow reopen.
+for (const f of ['index.html', 'sw.js', 'version.json', 'manifest.json', 'icon-192.png', 'icon-512.png', 'weather-terrain-v471.webp'])
   fs.copyFileSync(path.join(SRC, f), path.join(SITE, f));
+fs.cpSync(path.join(SRC, 'sfx'), path.join(SITE, 'sfx'), { recursive: true });
 const V0 = JSON.parse(fs.readFileSync(path.join(SITE, 'version.json'), 'utf8')).version;   // e.g. 'v444'
 const next = v => 'v' + (parseInt(v.slice(1), 10) + 1);
 function bump(files, from, to) {   // what a push to main does to these files: every place of the version → the new one
   const re = new RegExp('\\b' + from + '\\b', 'g');
   for (const f of files) { const p = path.join(SITE, f); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(re, to)); }
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json',
+  '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg' };
 const SLOW = { page: 0 };   // C: ms the server waits before answering the page (a weak signal)
 const server = http.createServer((req, res) => {
   const f = path.join(SITE, decodeURIComponent(req.url.split('?')[0]).replace(/^\/$/, '/index.html'));
@@ -112,9 +115,13 @@ let b;
     for (const t0 = Date.now(); (await s.versions()).length < 2 && Date.now() - t0 < 20000;) await new Promise(r => setTimeout(r, 300));
     v = await s.versions();
     ok(v.length === 2 && v[1] === vB, `tapping it loads ${vB} (${JSON.stringify(v)})`);
+    await s.p.waitForFunction(() => document.querySelector('.sky-terrain')?.naturalWidth > 0);
+    ok(await s.p.evaluate(() => window.__rudyLock === 'sky' && document.body.matches('.sky:not(.lg):not(.corp)')),
+      'the updated PWA shows the team sky on a device with an old iPhone preference');
   }
 
   ok(!s.errors.length, 'no page errors ' + JSON.stringify(s.errors.slice(0, 3)));
+  await ctx.close();  // stop drawing the first device's sky before timing a separate profile
 
   section('C: a weak signal — the page takes 12 s to come');
   const ctxC = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Jerusalem' });

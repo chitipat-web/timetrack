@@ -27,6 +27,7 @@ the team's iPhones, though it is still not iOS itself (no home-screen app, no iO
 | `ui/exports.test.js` | Excel and CSV (from ตัวเลข, where xlsx loads): one row per day, hours as numbers, totals = the salary page, the CSV byte-order mark |
 | `ui/checkin.test.js` | the check-in/out buttons and slider: Israel time on a phone in another time zone, double taps, late at 06:05, a tap while loading, yesterday left open |
 | `ui/pages.test.js` | every page for admin and employee in two looks: no page error, sideways scroll, cut-off element or "undefined / NaN" text |
+| `ui/team-look.test.js` | the classic sky for a fresh device and every role with older settings, the team label, battery saver, and an admin assigning and restoring one override with a mock database |
 | `ui/home-header.test.js` | the top of home: the date line says IST in winter and IDT in summer (also on the days the clocks change, and on a phone set to another zone); the live weather sky (iPhone look, dark) — drawn from the weather and the sun, stops on other pages / in the background / when switched off, survives a lost WebGL context, a still frame in battery saver; the still gradient where there is no WebGL |
 | `ui/boot-log.test.js` | the open-time log (v451): each page load keeps when the page arrived, was ready, sign-in answered, the app came on screen and the data arrived; newest first, last 10; kept if the app is left early; listed under Settings → สถานะระบบ → "เวลาเปิดแอพ" in Israel time |
 | `ui/lazy-libs.test.js` | the Excel and chart libraries load when first needed (v452): none at startup; opening ตัวเลข loads xlsx (the Excel button saves at the first tap) and draws its charts; Excel tapped before xlsx is ready asks for one more tap; the team's month dashboard draws its charts |
@@ -39,6 +40,7 @@ Rules for new tests:
 
 - **Made-up data only** — never a real name, email or record (this repository is public, and so are its Actions logs).
   `tests/lib/harness.js` has a made-up team (`ADMIN`, `WORKER`, `WORKER2`).
+- The three sample accounts have `teamLook: 'self'` to cover personal themes. Omit that field for the team sky. Use `openApp(b, { fresh: true, ... })` to start without saved device preferences.
 - **Firebase is never reached**: open the app with `openApp()` from the harness, which blocks Firebase, the AI and the
   weather service and calls `db.goOffline()`. three.js (the 3D robot and icons) is blocked too, unless a test asks for it
   (`openApp(b, { three: true })`); `init` adds a script of the test's own that runs before the app's. A test that opens a browser context of its own calls
