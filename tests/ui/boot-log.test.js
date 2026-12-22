@@ -3,23 +3,37 @@
 // Settings → สถานะระบบ → "เวลาเปิดแอพ". It only listens. In the tests Firebase is never reached, so the user is signed
 // out: the line is kept once the app is on screen, without data. The recording is checked with the real clock (the
 // harness's fake clock empties the browser's own timing entries); the list in Settings from a stored line.
+// These opens come from a small web server, as on the real site: for a page opened as a file, Chromium gives a reload an
+// older copy of localStorage about one time in four (a bare test page, Dec 2026: 162 of 735 as a file, 0 of 1,306 over
+// http), and the log then lost its first line — on GitHub on 4 and 22 Dec.
 'use strict';
-const { ok, section, finish, crash, launch, openApp, guardNetwork, watchErrors, APP_URL, LOOK, WORKER } = require('../lib/harness');
+const http = require('http'), fs = require('fs'), path = require('path');
+const { ok, section, finish, crash, launch, openApp, guardNetwork, watchErrors, INDEX, LOOK, WORKER } = require('../lib/harness');
+
+const SITE = path.dirname(INDEX), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg' };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(req.url.split('?')[0]), f = u === '/' ? INDEX : path.join(SITE, u);
+  fs.readFile(f, (err, data) => {
+    if (err || !f.startsWith(SITE)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); res.end(data);
+  });
+});
 
 const LOG = p => p.evaluate(() => (window.rudyBootLog ? rudyBootLog() : []));
 const waitLen = (p, n, ms) => p.waitForFunction(n => (window.rudyBootLog ? rudyBootLog() : []).length >= n, n, { timeout: ms }).then(() => true, () => false);
 async function rawOpen(b) {   // the app as it starts on a phone: no fake clock, the loading screen runs its course
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Jerusalem' });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Jerusalem', serviceWorkers: 'block' });
   await guardNetwork(ctx);
   await ctx.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); } }, LOOK);
   const p = await ctx.newPage(), errors = watchErrors(p);
-  await p.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await p.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForFunction(() => !!window.rudyBootLog, null, { timeout: 30000 });
   return { ctx, p, errors };
 }
 
 let b;
 (async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
   b = await launch();
 
   section('a cold open is recorded');
@@ -76,4 +90,4 @@ let b;
   ok((await LOG(p)).length === 1, 'and only once for this open');
   ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
   await ctx.close();
-})().catch(crash).finally(async () => { if (b) await b.close().catch(() => {}); finish(); });
+})().catch(crash).finally(async () => { if (b) await b.close().catch(() => {}); server.close(); finish(); });
