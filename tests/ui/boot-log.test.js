@@ -30,6 +30,14 @@ async function rawOpen(b) {   // the app as it starts on a phone: no fake clock,
   await p.waitForFunction(() => !!window.rudyBootLog, null, { timeout: 30000 });
   return { ctx, p, errors };
 }
+// Reload. WebKit refuses every file the old page asks for between the reload being sent and the new page arriving, and
+// reports it as a page error ("…/sfx/checkin.mp3 due to access control checks."): the app loads its sounds 4 s after a
+// load, about when these reloads come. Only that notice, for a file of this server, and only from that moment is left out.
+async function reload(p, errors) {
+  const n = errors.length; await p.reload({ waitUntil: 'domcontentloaded' });
+  const own = new RegExp(`127\\.0\\.0\\.1:${server.address().port}/\\S* due to access control checks\\.$`);
+  errors.push(...errors.splice(n).filter(m => !own.test(m)));
+}
 
 let b;
 (async () => {
@@ -45,7 +53,7 @@ let b;
     `the page arrived, was ready, sign-in answered (signed out), the app came on screen after the loading screen; no data while signed out ${JSON.stringify(e)}`);
 
   // the next open goes on top; the stored list survives
-  await p.reload({ waitUntil: 'domcontentloaded' });
+  await reload(p, errors);
   ok(await waitLen(p, 2, 35000), 'the next open adds a second line');
   log = await LOG(p);
   ok(log.length === 2 && log[0].t > log[1].t && log[0].html > 0 && log[0].shown > 3000, `newest first ${JSON.stringify(log[0])}`);
@@ -53,7 +61,7 @@ let b;
   // only the last 10 are kept
   await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('tt_boot_log')); for (let i = 0; i < 12; i++) l.push(Object.assign({}, l[1], { t: l[1].t - (i + 1) * 60000 })); localStorage.setItem('tt_boot_log', JSON.stringify(l)); });
   const before = await p.evaluate(() => JSON.parse(localStorage.getItem('tt_boot_log'))[0].t);
-  await p.reload({ waitUntil: 'domcontentloaded' });
+  await reload(p, errors);
   await p.waitForFunction(t => window.rudyBootLog && rudyBootLog()[0] && rudyBootLog()[0].t > t, before, { timeout: 35000 }).catch(() => {});
   log = await LOG(p);
   ok(log.length === 10 && log[0].t > before && log.slice(1).every(x => x.t <= before), `with 14 stored, the new open is on top and 10 are kept (${log.length})`);
