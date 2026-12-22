@@ -140,7 +140,7 @@ let b;
   await tap('home');
   ok(await p.evaluate(() => document.getElementById('page-home').textContent.includes('03:21')), 'opened again, it shows it from the first frame'); await still(); await p.waitForTimeout(500);
   await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 });
-  await tap('history'); await still(); await p.waitForTimeout(300); await p.mouse.click(200, 90); await p.evaluate(() => { window.__built.length = 0; });
+  await tap('history'); await still(); await p.waitForTimeout(300); await p.evaluate(() => { document.querySelector('#page-history .page-title').click(); window.__built.length = 0; });   // on the page itself: a notice card can lie over its top
   await tap('home'); await still(); await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 });
   ok(await p.evaluate(() => window.__built.includes('history')), 'a page something was pressed on is built again');
 
