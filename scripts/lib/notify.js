@@ -11,7 +11,16 @@ const { init } = require('./firebase');
 // Configure VAPID once
 const VAPID_PUBLIC = process.env.VAPID_PUBLIC;
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE;
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:chitipat.kao@gmail.com';
+// Apple refuses every push (403 BadJwtToken) when the subject is not a clean mailto: / https: address — a space after
+// "mailto:" is enough — and the check below called the secret BAD (Dec 2026). So it is tidied here, and anything unusable
+// becomes the app's address.
+const APP_SUBJECT = 'https://chitipat-web.github.io/timetrack/';
+function cleanSubject(v) {
+  const s = String(v || '').replace(/\s+/g, '').replace(/^["'<]+|["'>]+$/g, '');
+  if (/^(mailto:)?[^@:\/]+@[^@:\/]+\.[^@:\/.]+$/i.test(s)) return 'mailto:' + s.replace(/^mailto:/i, '');
+  return /^https:\/\/[^\s\/]+\.[^\s\/]+/i.test(s) && !/localhost|\.local(\/|$)/i.test(s) ? s : APP_SUBJECT;
+}
+const VAPID_SUBJECT = cleanSubject(process.env.VAPID_SUBJECT);
 
 if (!VAPID_PUBLIC || !VAPID_PRIVATE) {
   throw new Error('VAPID_PUBLIC and VAPID_PRIVATE env vars are required');
@@ -51,7 +60,7 @@ function vapidSelfCheck() {
   const sub = String(VAPID_SUBJECT);
   const subOk = /^(mailto:[^\s@]+@[^\s@]+\.[^\s@]+|https:\/\/[^\s\/]+\.[^\s\/]+\S*)$/.test(sub) && !/localhost|\.local(\/|$)/i.test(sub);
   parts.push('subject: ' + (subOk ? 'OK' : 'BAD (use mailto:name@domain or https://domain, no spaces)'));
-  console.log('[VAPID] ' + parts.join(' · ') + (process.env.VAPID_SUBJECT ? '' : ' (subject from default)'));
+  console.log('[VAPID] ' + parts.join(' · ') + (VAPID_SUBJECT === String(process.env.VAPID_SUBJECT || '') ? '' : ' (the secret was tidied or replaced)'));
 }
 try { vapidSelfCheck(); } catch (_) {}
 
@@ -156,4 +165,4 @@ async function sendToAll(payload) {
   return sendToUsers(uids, payload);
 }
 
-module.exports = { sendToUser, sendToUsers, sendToAll };
+module.exports = { sendToUser, sendToUsers, sendToAll, cleanSubject };

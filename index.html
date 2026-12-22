@@ -4856,7 +4856,15 @@ function startClock(){
     const cl = document.getElementById('clock-display');
     if(cl) cl.textContent=`${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
     const dg = document.getElementById('hq-digital');   // v281 digital face
-    if(dg) dg.innerHTML=`${pad(n.getHours())}<span class="hq-colon">:</span>${pad(n.getMinutes())}<small>:${pad(n.getSeconds())}</small>`;
+    // v478: the parts are made once and only the digits that changed are written (the whole clock was built again every second)
+    if(dg){
+      let q=dg._hq;
+      if(!q||q[0].parentNode!==dg){
+        dg.innerHTML='00<span class="hq-colon">:</span>00<small>:00</small>';
+        q=dg._hq=[dg.childNodes[0],dg.childNodes[2],dg.childNodes[3].firstChild];
+      }
+      [pad(n.getHours()),pad(n.getMinutes()),':'+pad(n.getSeconds())].forEach((t,i)=>{ if(q[i].data!==t) q[i].data=t; });
+    }
     // v230 analog hands — fractional minute carries hour smoothly
     const sec = n.getSeconds() + n.getMilliseconds()/1000;
     const min = n.getMinutes() + sec/60;
@@ -4898,15 +4906,23 @@ function startClock(){
   // v370: "is the analog face on screen?" now comes from an IntersectionObserver. The old test,
   // getBoundingClientRect() on every frame, forced a layout 60-120 times a second — also with the
   // digital face (the default), and in the middle of every scroll. null = no observer: old test.
-  let _anaVis = null;
+  let _anaVis = null, _swRaf = 0, _swAt = 0, _swSec = -1;
   try {
     const _ana = document.getElementById('clock-analog');
     if(_ana && 'IntersectionObserver' in window){
       _anaVis = false;
-      new IntersectionObserver(es => { _anaVis = !!es[es.length-1].isIntersecting; }).observe(_ana);
+      new IntersectionObserver(es => { _anaVis = !!es[es.length-1].isIntersecting; if(_anaVis && !_swRaf) _swRaf = requestAnimationFrame(sweep); }).observe(_ana);
     }
   } catch(e){ _anaVis = null; }
-  (function sweep(){
+  // v478: the loop runs only while the analog face is on screen (it used to run every frame, always), and moves the hands
+  // 30 times a second: the tip of the second hand still moves less than one screen pixel at a time. The minute and hour
+  // hands move once a second.
+  function sweep(ts){
+    _swRaf = 0;
+    if(_anaVis === false) return;                    // the observer starts it again
+    _swRaf = requestAnimationFrame(sweep);
+    if(ts - _swAt < 30) return;
+    _swAt = ts;
     try{
       const hS = document.getElementById('clock-hand-sec');
       if(hS && !document.hidden && (_anaVis === null ? hS.getBoundingClientRect().width : _anaVis)){
@@ -4915,13 +4931,16 @@ function startClock(){
         const n=new Date(now+_ilOff);
         const sec=n.getSeconds()+n.getMilliseconds()/1000, min=n.getMinutes()+sec/60, hr=(n.getHours()%12)+min/60;
         hS.setAttribute('transform','rotate('+(sec*6)+' 100 100)');
-        const hM=document.getElementById('clock-hand-min'), hH=document.getElementById('clock-hand-hour');
-        if(hM) hM.setAttribute('transform','rotate('+(min*6)+' 100 100)');
-        if(hH) hH.setAttribute('transform','rotate('+(hr*30)+' 100 100)');
+        if(n.getSeconds() !== _swSec){
+          _swSec = n.getSeconds();
+          const hM=document.getElementById('clock-hand-min'), hH=document.getElementById('clock-hand-hour');
+          if(hM) hM.setAttribute('transform','rotate('+(min*6)+' 100 100)');
+          if(hH) hH.setAttribute('transform','rotate('+(hr*30)+' 100 100)');
+        }
       }
     }catch(e){}
-    requestAnimationFrame(sweep);
-  })();
+  }
+  _swRaf = requestAnimationFrame(sweep);
   setInterval(updateClockGlow,60000);
 }
 
@@ -5196,11 +5215,11 @@ function showMentionSuggest(ta, query){
     document.body.appendChild(suggest);
   }
   suggest.innerHTML = matches.map(e => `
-    <div class="mention-suggest-item" onclick="insertMention('${e.id}','${e.name.replace(/'/g,"\\'")}')">
+    <div class="mention-suggest-item" onclick="insertMention('${e.id}','${escHtml(e.name.replace(/\\/g,'\\\\').replace(/'/g,"\\'"))}')">
       <div class="em-av" style="background:${avatarGrad(e.name)}">${avatarLetter(e.name)}</div>
       <div>
         <div style="font-weight:600">${escHtml(e.name)}</div>
-        <div style="font-size:10px;color:var(--text3)">${e.dept||''}</div>
+        <div style="font-size:10px;color:var(--text3)">${escHtml(e.dept||'')}</div>
       </div>
     </div>
   `).join('');
@@ -8802,9 +8821,9 @@ function openEditLog(empId) {
     return `<div class="log-item">
       <div class="log-time">${timeStr}</div>
       <div class="log-detail">
-        <span class="log-who">${l.editorName}</span> แก้ไขวันที่ ${l.after.date}<br>
+        <span class="log-who">${escHtml(l.editorName||'')}</span> แก้ไขวันที่ ${l.after.date}<br>
         <span style="color:var(--red)">${before}</span> → <span style="color:var(--green)">${after}</span>
-        ${l.after.note ? `<br><span style="color:var(--text3)">หมายเหตุ: ${l.after.note}</span>` : ''}
+        ${l.after.note ? `<br><span style="color:var(--text3)">หมายเหตุ: ${escHtml(l.after.note)}</span>` : ''}
       </div>
     </div>`;
   }).join('') : '<div class="empty-state"><div class="empty-icon">📋</div><div>ยังไม่มีประวัติการแก้ไข</div></div>';
@@ -10829,7 +10848,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v477';
+const APP_VERSION = 'v478';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -18494,6 +18513,8 @@ body.sky[data-sky="night"]:is([data-sky-wx="rain"],[data-sky-wx="storm"]){ --ter
 .sky-fog{ left:-50%; width:200%; height:45%; filter:blur(30px);
   background:radial-gradient(ellipse at 50% 50%, rgba(235,238,242,.55), transparent 65%);
   animation:skyFog 40s ease-in-out infinite alternate; transition:opacity 1.2s; }
+/* v478: with no fog these two wide blurred bands are invisible, but went on moving — on every page, all the time */
+.sky-fog:not(.on){ animation-play-state:paused; }
 @keyframes skyFog{ from{ transform:translateX(-8%) } to{ transform:translateX(8%) } }
 .sky-drop{ position:absolute; top:-12vh; width:1.5px; height:9vh; border-radius:1px;
   background:linear-gradient(to bottom, rgba(255,255,255,0), rgba(220,235,255,.55));
@@ -19377,7 +19398,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
         c.style.setProperty('--cloud-shade', night ? 'rgba(0,0,0,.25)' : 'rgba(40,60,90,.14)');
         op(c, i < nClouds ? cloudOp : 0);
       });
-      var fog = kind === 'fog' ? 1 : 0; op(parts.fog1, fog); op(parts.fog2, fog*.8);
+      var fog = kind === 'fog' ? 1 : 0; op(parts.fog1, fog); op(parts.fog2, fog*.8); parts.fog1.classList.toggle('on', !!fog); parts.fog2.classList.toggle('on', !!fog);
       parts.tint.style.background = (kind === 'rain' || kind === 'storm') ? '#1E3150' : '';   // v330
       op(parts.tint, (kind === 'rain' || kind === 'storm') ? .26 : (TINT_AMT[kind] || 0));
       parts.rain.style.display = (kind === 'rain' || kind === 'storm') ? 'block' : 'none';
@@ -19820,7 +19841,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       } catch(e){ glKill(e && e.message); return false; }
     }
     function glKill(why){
-      GL.dead = true; GL.ok = false; if(GL.raf) cancelAnimationFrame(GL.raf); GL.raf = 0;
+      GL.dead = true; GL.ok = false; if(GL.raf) cancelAnimationFrame(GL.raf); GL.raf = 0; clearTimeout(GL.tm); GL.tm = 0;
       document.body.classList.remove('sky-gl');
       try { console.warn('[SKY] WebGL off → CSS scenery:', why); } catch(_){}
     }
@@ -19887,6 +19908,15 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       gl.uniform2f(u.uMoonPos, (W-22-25)/W, 1-(safe+14+25)/H);   // same spot as the CSS moon
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+    // v478: how often the sky is drawn. In the team's weather sky without rain only the clouds move, and slowly: two
+    // draws 0.1 s apart differ by about 1% of brightness at most, so 10 a second look the same as 25 — and every draw
+    // also makes the glass cards blur what is behind them again, the heaviest thing the app did while nobody touched it.
+    // The first ~7 s stay at 25 a second: that is how the phone's speed is measured (GL.slow / GL.fast below).
+    function glEvery(){
+      var st = GL.st;
+      if(st && st.weatherLook && !st.rain && GL.frames > 175) return 100;
+      return window.__rudyUltra ? 33 : 40;   // ≤25 fps (Ultra ≤30)
+    }
     function glLoop(now){
       GL.raf = 0;
       if(!GL.ok || !document.body.classList.contains('sky') || document.hidden) return;
@@ -19908,8 +19938,9 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       }
       if(hold){ if(!GL.pz) GL.pz = now; }
       else if(GL.pz){ GL.t0 += now - GL.pz; GL.pz = 0; GL.last = 0; }
-      if(!hold && (stillSky || now - GL.last >= (window.__rudyUltra ? 33 : 40))){   // ≤25 fps: clouds drift slowly (Ultra ≤30)
-        var gap = GL.last ? now - GL.last : 40;
+      var every = glEvery();
+      if(!hold && (stillSky || now - GL.last >= (every > 60 ? every - 12 : every))){   // the timer lands on the frame nearest to it
+        var gap = (GL.last ? now - GL.last : every) - every + 40;   // v478: as if drawn 25× a second, so the two checks below read the same
         glDraw(now); GL.last = now; GL.frames++;
         // GPU overload shows up as long gaps between frames. Sustained: first
         // lower the resolution, then give up and use the CSS scenery.
@@ -19928,9 +19959,14 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
           if(GL.fast > 150 && !GL.upNo && !window.__rudyLite && !window.__rudyUltra && (GL.q || .38) < .4){ GL.q = .5; GL.fast = 0; GL.upNo = true; GL.slow = 0; }
         }
       }
-      if(!GL.st || !GL.st.still) GL.raf = requestAnimationFrame(glLoop);
+      if(!GL.st || !GL.st.still){
+        // v478: at 10 draws a second the wait is a timer, not 60 empty frames a second
+        if(every > 60) GL.tm = setTimeout(glNext, Math.max(16, (hold ? 60 : GL.last + every - now) - 8));
+        else GL.raf = requestAnimationFrame(glLoop);
+      }
     }
-    function glKick(){ if(GL.ok && !GL.raf) GL.raf = requestAnimationFrame(glLoop); }
+    function glNext(){ GL.tm = 0; if(!GL.raf) GL.raf = requestAnimationFrame(glLoop); }
+    function glKick(){ if(GL.ok && !GL.raf && !GL.tm) GL.raf = requestAnimationFrame(glLoop); }
     function glUpdate(ph, kind){
       if(!glInit()) return;
       var c = PALETTE[ph] || PALETTE.day, night = ph === 'night', low = ph === 'dawn' || ph === 'dusk';
@@ -25792,6 +25828,48 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
 #ng-glider > i{ position:absolute; display:none; pointer-events:none; }
 </style>
 <script>
+// v478: rest. While anything at all moves, the phone draws the whole screen again 60 times a second — with every glass
+// card blurred anew. When nobody has touched the app for 20 s, the small decorative animations (icons, robot, glow rings,
+// fog) finish the round they are in, which ends in their normal pose, and stop; the first touch starts them again. Only
+// the names listed here: loading, listening, thinking and rain animations are never stopped.
+(function(){
+  'use strict';
+  try {
+    if(typeof document.getAnimations !== 'function') return;
+    var REST_MS = 20000, last = performance.now(), held = [];
+    var DECOR = /^(wg(Turn|Nudge|Hop|Dot|Coin)|pl(Sprout|Idle|Hop|Glow)|slideArrowPulse|hqColon|hwcGlow|haStreakFlame|fillSheen|btnShine|blobFloat[12]|livePulse|rg(Shadow|Float|Breathe)|aiFabBob|aiOrbWiggle|esFloat|sky(Fog|Drift|Spin|Twinkle)|ultraRays)$/;
+    function rest(){
+      document.getAnimations().forEach(function(a){
+        try {
+          if(!DECOR.test(a.animationName || '') || a.playState !== 'running' || !a.effect) return;
+          var t = a.effect.getComputedTiming(); if(t.iterations !== Infinity) return;
+          var n = (t.currentIteration || 0) + 1;
+          if(/^alternate/.test(t.direction) && n % 2) n++;     // back at its first pose, not halfway
+          a.effect.updateTiming({ iterations:n });
+          held.push(a);
+        } catch(e){}
+      });
+    }
+    function wake(){
+      last = performance.now();
+      if(!held.length) return;
+      var h = held; held = [];
+      h.forEach(function(a){
+        try {
+          if(a.playState === 'idle' || !a.effect) return;       // its element is gone or has another animation now
+          var over = a.playState === 'finished';
+          a.effect.updateTiming({ iterations:Infinity });
+          if(over){ a.currentTime = 0; a.play(); }
+        } catch(e){}
+      });
+    }
+    ['pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'].forEach(function(t){ document.addEventListener(t, wake, { passive:true, capture:true }); });
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) wake(); });
+    // again every 5 s: a part drawn meanwhile (a new minute, new data) brings its own animations
+    setInterval(function(){ if(!document.hidden && performance.now() - last > REST_MS) rest(); }, 5000);
+    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; } };
+  } catch(e){ console.warn('[v478] rest', e); }
+})();
 // v386: the active-tab indicator glides to the new tab (tap, swipe, AI) with a slight spring, and
 // follows the finger while a page is swiped (window.rudyNavGlide). If anything fails the class
 // that hides the tabs' own highlight is never added, so the look's own indicator stays.

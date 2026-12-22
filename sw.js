@@ -1,12 +1,12 @@
 // =============================================================
-// RUDY · Service Worker v477
-// Cache: rudy-static-v477, firebase-v477
-// Build: 2026-12-16 · v477 — ใช้ท้องฟ้าเดิมทั้งทีมและให้แอดมินจัดการรายคนได้แม้บนจอเล็ก
+// RUDY · Service Worker v478
+// Cache: rudy-static-v478, firebase-v478
+// Build: 2026-12-22 · v478 — less work and battery while nobody touches the app: calmer sky, resting icons; typed text always shown as text
 // =============================================================
 
-const STATIC_CACHE  = 'rudy-static-v477';
-const FIREBASE_CACHE = 'firebase-v477';
-const RUNTIME_CACHE = 'rudy-runtime-v477';
+const STATIC_CACHE  = 'rudy-static-v478';
+const FIREBASE_CACHE = 'firebase-v478';
+const RUNTIME_CACHE = 'rudy-runtime-v478';
 const NAV_WAIT_MS = 3000;   // v453: how long an open waits for the network before using the saved page (see STEP 4)
 
 // Files to precache (small static assets only — NEVER cache index.html aggressively)
@@ -39,7 +39,7 @@ const BYPASS_HOSTS = [
   'autopush.mozilla.services',
   'identitytoolkit.googleapis.com',      // Firebase Auth
   'securetoken.googleapis.com',
-  'apis.google.com',                     // v477: Google sign-in helper script (gapi) that Firebase Auth loads at
+  'apis.google.com',                     // v465: Google sign-in helper script (gapi) that Firebase Auth loads at
                                          // open — never cached here; when WebKit drops the old worker during an
                                          // update, a request the worker was still passing on is cut off
   'www.googleapis.com',
@@ -68,14 +68,14 @@ function shouldBypass(url) {
 // INSTALL — Precache static assets, skipWaiting immediately
 // =============================================================
 self.addEventListener('install', (event) => {
-  console.log('[SW v477] Installing...');
+  console.log('[SW v478] Installing...');
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => {
         return cache.addAll(PRECACHE_URLS).catch(err => {
-          console.warn('[SW v477] Precache partial fail (ok):', err);
+          console.warn('[SW v478] Precache partial fail (ok):', err);
         }).then(() => cache.addAll(SFX_URLS).catch(err => {
-          console.warn('[SW v477] Sound precache failed (ok):', err);
+          console.warn('[SW v478] Sound precache failed (ok):', err);
         }));
       })
       .then(() => self.skipWaiting())
@@ -86,7 +86,7 @@ self.addEventListener('install', (event) => {
 // ACTIVATE — Clear old caches, claim clients
 // =============================================================
 self.addEventListener('activate', (event) => {
-  console.log('[SW v477] Activating...');
+  console.log('[SW v478] Activating...');
   event.waitUntil(
     Promise.all([
       caches.keys().then((names) => {
@@ -95,7 +95,7 @@ self.addEventListener('activate', (event) => {
             // v429: keep the baked 3D icons across updates — the page checks their signature (bake code) and re-bakes only when it changed
             .filter((name) => name !== STATIC_CACHE && name !== FIREBASE_CACHE && name !== RUNTIME_CACHE && name !== 'rudy-icons')
             .map((name) => {
-              console.log('[SW v477] Deleting old cache:', name);
+              console.log('[SW v478] Deleting old cache:', name);
               return caches.delete(name);
             })
         );
@@ -211,7 +211,7 @@ self.addEventListener('fetch', (event) => {
         return fetch(event.request).then(response => {
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(FIREBASE_CACHE).then(cache => cache.put(event.request, clone));
+            caches.open(FIREBASE_CACHE).then(cache => cache.put(event.request, clone)).catch(() => {});   // (Dec 2026) a full or closing cache is no error
           }
           return response;
         }).catch(() => new Response('', { status: 503 }));
@@ -227,7 +227,7 @@ self.addEventListener('fetch', (event) => {
         const fetchPromise = fetch(event.request).then(response => {
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(RUNTIME_CACHE).then(cache => cache.put(event.request, clone));
+            caches.open(RUNTIME_CACHE).then(cache => cache.put(event.request, clone)).catch(() => {});
           }
           return response;
         }).catch(() => cached);
@@ -266,7 +266,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (event.data.type === 'GET_VERSION') {
-    if (event.ports[0]) event.ports[0].postMessage({ version: 'v477' });
+    if (event.ports[0]) event.ports[0].postMessage({ version: 'v478' });
     return;
   }
 });
@@ -289,7 +289,7 @@ self.addEventListener('push', (event) => {
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (e) {
-    console.warn('[SW v477] Push parse fail:', e);
+    console.warn('[SW v478] Push parse fail:', e);
   }
 });
 
@@ -309,4 +309,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-console.log('[SW v477] Loaded — AI quota-friendly retry');
+console.log('[SW v478] Loaded — AI quota-friendly retry');

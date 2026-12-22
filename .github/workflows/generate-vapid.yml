@@ -1,4 +1,9 @@
-name: 🔑 Generate VAPID Keys (manual only)
+name: 🔑 Generate VAPID Keys (switched off)
+
+# This used to print a new key pair in the run's log. The repository is public, so the log is too: anyone could read the
+# private key and send notifications to the team's phones. It now only explains that. Make the pair somewhere private
+# (a computer: npx web-push generate-vapid-keys), put both keys in Settings → Secrets → Actions (VAPID_PUBLIC,
+# VAPID_PRIVATE), and put the PUBLIC one in index.html (VAPID_PUBLIC_KEY) — the two must be the same pair.
 
 on:
   workflow_dispatch:
@@ -6,37 +11,9 @@ on:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 2
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install web-push
-        run: npm install web-push
-
-      - name: Generate VAPID keys
+      - name: Why this makes no keys
         run: |
-          node -e "
-            const webpush = require('web-push');
-            const keys = webpush.generateVAPIDKeys();
-            console.log('');
-            console.log('========================================');
-            console.log('  🔑 NEW VAPID KEYPAIR (copy both)');
-            console.log('========================================');
-            console.log('');
-            console.log('VAPID_PUBLIC:');
-            console.log(keys.publicKey);
-            console.log('');
-            console.log('VAPID_PRIVATE:');
-            console.log(keys.privateKey);
-            console.log('');
-            console.log('========================================');
-            console.log('Public key length:  ' + keys.publicKey.length + ' chars (expected 87)');
-            console.log('Private key length: ' + keys.privateKey.length + ' chars (expected 43)');
-            console.log('========================================');
-          "
+          echo "::error::Switched off: this log is public, so a private key printed here could be read by anyone. See the notes at the top of .github/workflows/generate-vapid.yml."
+          exit 1

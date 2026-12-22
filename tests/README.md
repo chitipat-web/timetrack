@@ -25,6 +25,7 @@ the team's iPhones, though it is still not iOS itself (no home-screen app, no iO
 | `ui/salary.test.js` | the salary page's deductions card and settings, dark 375 pt and light 320 pt |
 | `ui/report.test.js` | the work-time report: the admin's "whose report?" list, a teammate's report, the month the AI asked for |
 | `ui/exports.test.js` | Excel and CSV (from ตัวเลข, where xlsx loads): one row per day, hours as numbers, totals = the salary page, the CSV byte-order mark |
+| `ui/calm.test.js` | less work while nobody touches the app (v478): the weather sky draws 10 times a second after its first 7 s (rain keeps 25), the invisible fog does not move, after 20 s the decorative animations finish their round and stop until the next touch, the clock changes only its digits; names, departments and notes always show as text |
 | `ui/checkin.test.js` | the check-in/out buttons and slider: Israel time on a phone in another time zone, double taps, late at 06:05, a tap while loading, yesterday left open |
 | `ui/pages.test.js` | every page for admin and employee in two looks: no page error, sideways scroll, cut-off element or "undefined / NaN" text |
 | `ui/team-look.test.js` | the classic sky on a fresh device and every role with older settings, rendering after the loading screen, battery saver, the admin picker at 320 px, and assigning and restoring one override with a mock database |
