@@ -10850,7 +10850,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v479';
+const APP_VERSION = 'v480';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -19929,7 +19929,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
       // Not in rain/storm: the falling rain is drawn by this shader and would visibly freeze.
       // A requested still has no animation loop to retry a skipped draw.
       var st = GL.st, stillSky = st && st.still && st.weatherLook;
-      var hold = !stillSky && !(st && st.rain > 0) && (now - (window.__rudyScrollAt || -1e9) < 180 || now < (window.__rudyBusyUntil || 0));
+      var hold = !stillSky && !(st && st.rain > 0) && (now - (window.__rudyScrollAt || -1e9) < 180 || now < (window.__rudyBusyUntil || 0) || window.__skyHold);   // __skyHold: the smoothness test (v480)
       // Leave the compositor free for the thumb and its 250 ms return, even on
       // slow frames. Observe the slider's existing class without measuring it.
       if(st && st.slider && !st.still && !st.rain){
@@ -19967,6 +19967,7 @@ body.role-admin #ai-modal .emp, body:not(.role-admin) #ai-modal .adm{ display:no
         else GL.raf = requestAnimationFrame(glLoop);
       }
     }
+    window.rudySkyInfo = function(){ return GL.ok && document.body.classList.contains('sky') && GL.st && !GL.st.still ? { w:GL.cw, h:GL.ch, every:glEvery(), draws:GL.frames } : null; };   // v480
     function glNext(){ GL.tm = 0; if(!GL.raf) GL.raf = requestAnimationFrame(glLoop); }
     function glKick(){ if(GL.ok && !GL.raf && !GL.tm) GL.raf = requestAnimationFrame(glLoop); }
     function glUpdate(ph, kind){
@@ -20828,7 +20829,8 @@ body:not(.role-admin) .more-admin{ display:none !important; }
 #place-switch .place-opt:not(.active) .place-ic svg{ animation:plIdle 3.4s ease-in-out infinite; }
 #place-switch .place-opt.field.active .place-ic svg{ animation:plSprout 1.9s ease-in-out infinite; }
 #place-switch .place-opt.pack.active .place-ic svg{ animation:plHop 1.7s ease-in-out infinite; transform-origin:50% 100%; }
-#place-switch .place-opt.active .place-ic{ animation:plGlow 1.9s ease-in-out infinite; }
+#place-switch .place-opt.active .place-ic{ position:relative; }
+#place-switch .place-opt.active .place-ic::after{ content:''; position:absolute; inset:-4px; border-radius:50%; border:4px solid rgba(255,255,255,.26); opacity:0; pointer-events:none; animation:plGlow 1.9s ease-in-out infinite; }   /* v480: see wgDot */
 #place-switch .place-opt.pop{ animation:plPop .6s cubic-bezier(.3,1.6,.5,1); }
 @keyframes plIdle{ 0%,70%,100%{ transform:rotate(0); } 78%{ transform:rotate(-9deg); } 86%{ transform:rotate(7deg); } 93%{ transform:rotate(-3deg); } }
 @keyframes plSprout{
@@ -20845,9 +20847,9 @@ body:not(.role-admin) .more-admin{ display:none !important; }
   32%{ transform:translateY(0) rotate(6deg) scale(1.15,.85); }
   40%{ transform:translateY(-3px) rotate(-4deg) scale(1); }
   48%{ transform:translateY(0) rotate(0) scale(1.05,.95); } }
-@keyframes plGlow{ 0%,100%{ box-shadow:0 0 0 0 rgba(255,255,255,0.45); } 50%{ box-shadow:0 0 0 7px rgba(255,255,255,0); } }
+@keyframes plGlow{ 0%,100%{ transform:scale(.8); opacity:0; } 25%,75%{ transform:scale(.98); opacity:1; } 50%{ transform:scale(1.16); opacity:0; } }
 @keyframes plPop{ 0%{ transform:scale(.86); } 45%{ transform:scale(1.09); } 70%{ transform:scale(.97); } 100%{ transform:scale(1); } }
-@media (prefers-reduced-motion: reduce){ #place-switch .place-ic, #place-switch .place-ic svg, #place-switch .place-opt.pop{ animation:none !important; } }
+@media (prefers-reduced-motion: reduce){ #place-switch .place-ic::after, #place-switch .place-ic svg, #place-switch .place-opt.pop{ animation:none !important; } }
 body.corp:not(.dark) #place-switch .place-opt:not(.active){ background:#fff; border-color:var(--c-border, #D9DEE7); color:var(--c-ink-3, #4A5568); }
 body.corp.dark #place-switch .place-opt:not(.active){ background:rgba(255,255,255,0.06); border-color:rgba(255,255,255,0.14); color:rgba(235,240,248,0.75); }
 .place-hint{ font-size:11.5px; color:var(--ink-3, var(--text2)); text-align:center; margin:0 0 10px; }
@@ -21083,17 +21085,23 @@ body.corp.dark #place-switch .place-opt:not(.active){ background:rgba(255,255,25
 /* home pay card coin jiggles */
 .hq-pay-ic{ display:inline-block; transform-origin:50% 90%; animation:wgCoin 3.2s ease-in-out infinite; }
 /* online dot on the avatar breathes */
-#app-shell .topbar .user-chip:not(.offline)::after{ animation:wgDot 2s ease-in-out infinite; }
+/* v480: its ring is a circle of its own that grows and fades (transform, opacity: the phone's graphics chip moves it as
+   it is). It was a growing box-shadow, which has to be drawn again on every frame: this dot alone, on every page, made
+   the phone repaint 60 times a second for as long as the app was open. Same look, size and time; so is the ring round
+   the chosen place's icon (plGlow). */
+#app-shell .topbar .user-chip::after{ z-index:1; }
+#app-shell .topbar .user-chip:not(.offline)::before{ content:''; position:absolute; z-index:1; right:-6px; bottom:-6px; width:24px; height:24px; border-radius:50%;
+  background:#30D158; opacity:.6; transform:scale(.583); pointer-events:none; animation:wgDot 2s ease-in-out infinite; }
 /* tap pop (added by JS on release) */
 .wg-pop{ animation:wgPop .5s cubic-bezier(.3,1.7,.5,1) !important; }
 @keyframes wgHop{ 0%,62%,100%{ transform:translateY(0) scale(1); } 70%{ transform:translateY(0) scale(1.15,.85); } 78%{ transform:translateY(-6px) scale(.92,1.1); } 86%{ transform:translateY(0) scale(1.1,.9); } 93%{ transform:translateY(-2px) scale(1); } }
 @keyframes wgNudge{ 0%,100%{ transform:translateX(0); } 45%{ transform:translateX(5px); } 60%{ transform:translateX(1px); } 75%{ transform:translateX(4px); } }
 @keyframes wgTurn{ 0%,14%,100%{ transform:rotate(0) scale(1); } 3%{ transform:rotate(-16deg) scale(1.15); } 6%{ transform:rotate(13deg) scale(1.1); } 9%{ transform:rotate(-8deg) scale(1.05); } 12%{ transform:rotate(4deg); } }
 @keyframes wgCoin{ 0%,60%,100%{ transform:rotate(0) translateY(0); } 66%{ transform:rotate(-14deg) translateY(-4px); } 72%{ transform:rotate(12deg) translateY(0); } 78%{ transform:rotate(-8deg) translateY(-2px); } 84%{ transform:rotate(4deg) translateY(0); } }
-@keyframes wgDot{ 0%,100%{ box-shadow:0 0 0 2px rgba(255,255,255,0.9), 0 0 0 2px rgba(48,209,88,0.6); } 50%{ box-shadow:0 0 0 2px rgba(255,255,255,0.9), 0 0 0 7px rgba(48,209,88,0); } }
+@keyframes wgDot{ 0%,100%{ transform:scale(.583); opacity:.6; } 50%{ transform:scale(1); opacity:0; } }
 @keyframes wgPop{ 0%{ transform:scale(.88); } 45%{ transform:scale(1.08); } 72%{ transform:scale(.97); } 100%{ transform:scale(1); } }
 @media (prefers-reduced-motion: reduce){
-  .nav-btn svg, #slide-thumb svg, .more-row-ic, .hq-pay-ic, #app-shell .topbar .user-chip::after, .wg-pop{ animation:none !important; } }
+  .nav-btn svg, #slide-thumb svg, .more-row-ic, .hq-pay-ic, #app-shell .topbar .user-chip::before, .wg-pop{ animation:none !important; } }
 </style>
 <script>
 // v302: squishy pop on tap for safe buttons (none of them are positioned with
@@ -23364,6 +23372,9 @@ html.vt-back::view-transition-new(rudy-page){ animation-name:vtInB; }
       if(busy && req && !req.ran){ req.self = this; req.args = arguments; return; }
       if(busy || !cur || curId === id || document.hidden){ return base.apply(this, arguments); }
       var back = ORDER.indexOf(id) < ORDER.indexOf(curId), html = document.documentElement;
+      // v480: the pages themselves move, as in a swipe (rudyTapSlide); the transition below stays for when that can't
+      var self = this, args = arguments;
+      if(window.rudyTapSlide && rudyTapSlide(id, back, function(){ base.apply(self, args); })) return;
       html.classList.toggle('vt-back', back);
       busy = true; req = { self:this, args:arguments, ran:false };
       try { if(typeof soundPage === 'function') soundPage(); } catch(_){}
@@ -23902,38 +23913,57 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
 // runs as usual: average fps, the screen rate (median frame gap) and hitches. iPhone web apps run
 // at 60 by default; Pro models (13 Pro and later) can reach 120 when Safari's feature flag
 // "Prefer Page Rendering Updates near 60fps" is off. Nothing runs until the button is tapped.
+// v480: then twice more for 3 s, first with the weather sky held, then with everything decorative held too, so one
+// screenshot shows what costs the frames.
 (function(){
   'use strict';
-  var busy = false, DUR = 4000;
-  window.onMeasureFps = function(){
-    var btn = document.getElementById('fps-run-btn'), out = document.getElementById('fps-out');
-    if(!btn || !out || busy) return;
-    busy = true; btn.disabled = true; out.style.display = 'block';
-    out.textContent = 'กำลังวัด ' + (DUR / 1000) + ' วินาที… วางนิ่ง ๆ หรือเลื่อนจอขึ้นลงไปด้วย เพื่อดูความลื่นตอนเลื่อน';   // v369
+  var busy = false;
+  function count(ms, then){                       // then(null) when it could not be measured
     var gaps = [], t0 = 0, prev = 0, hid = false, done = false;
     function onVis(){ if(document.hidden) hid = true; }
     document.addEventListener('visibilitychange', onVis);
-    var guard = setTimeout(function(){ finish(prev); }, DUR + 2500);   // frames stop while the app is in the background
+    var guard = setTimeout(function(){ finish(prev); }, ms + 2500);   // frames stop while the app is in the background
     function finish(end){
-      if(done) return; done = true; busy = false; btn.disabled = false; clearTimeout(guard);
-      document.removeEventListener('visibilitychange', onVis);
-      if(hid || gaps.length < 20 || !(end > t0)){ out.textContent = 'วัดไม่ได้ — อย่าสลับแอปหรือล็อกจอระหว่างวัด แล้วลองใหม่'; return; }
+      if(done) return; done = true; clearTimeout(guard); document.removeEventListener('visibilitychange', onVis);
+      if(hid || gaps.length < 20 || !(end > t0)) return then(null);
       var s = gaps.slice().sort(function(a, b){ return a - b; }), med = s[s.length >> 1];
-      var hz = Math.round(1000 / med), avg = gaps.length * 1000 / (end - t0);
-      var hitch = gaps.filter(function(g){ return g > med * 1.6; }).length, tip;
-      if(hz >= 100) tip = '✅ จอวิ่ง ' + hz + 'Hz — ลื่นสุดที่ iPhone ทำได้';
-      else if(hz >= 50) tip = 'ถูกจำกัดที่ 60 (ค่าเริ่มต้นของ iPhone)<br>iPhone รุ่น Pro (13 Pro ขึ้นไป) ปลดเป็น 120 ได้: การตั้งค่า → แอป → Safari → ขั้นสูง → Feature Flags → ปิด “Prefer Page Rendering Updates near 60fps” แล้วปัดปิดแอปนี้ เปิดใหม่ แล้ววัดอีกครั้ง<br>รุ่นที่ไม่ใช่ Pro จอได้สูงสุด 60';
-      else tip = 'ถูกจำกัดที่ ~' + hz + ' — โหมดประหยัดพลังงานเปิดอยู่หรือเปล่า? ปิดแล้วลองใหม่';
-      out.innerHTML = '<div style="font-size:22px;font-weight:700;line-height:1.3;color:var(--ink);font-variant-numeric:tabular-nums">' + avg.toFixed(0) + ' fps</div>' +
-        '<div>จอ ~' + hz + 'Hz · สะดุด ' + hitch + ' ครั้งใน ' + (DUR / 1000) + ' วินาที</div><div style="margin-top:4px">' + tip + '</div>' +
-        (window.rudyPerfHtml ? window.rudyPerfHtml() : '');   // v406: last page changes on this phone
+      then({ hz:Math.round(1000 / med), fps:gaps.length * 1000 / (end - t0), hitch:gaps.filter(function(g){ return g > med * 1.6; }).length, s:ms / 1000 });
     }
     requestAnimationFrame(function step(now){
       if(done) return;
       if(!t0){ t0 = now; prev = now; requestAnimationFrame(step); return; }
       gaps.push(now - prev); prev = now;
-      if(now - t0 < DUR) requestAnimationFrame(step); else finish(now);
+      if(now - t0 < ms) requestAnimationFrame(step); else finish(now);
     });
+  }
+  window.onMeasureFps = function(){
+    var btn = document.getElementById('fps-run-btn'), out = document.getElementById('fps-out');
+    if(!btn || !out || busy) return;
+    busy = true; btn.disabled = true; out.style.display = 'block';
+    var sky = window.rudySkyInfo ? rudySkyInfo() : null, res = [];
+    var runs = [['ใช้งานปกติ', 4000, function(){}]];
+    if(sky) runs.push(['หยุดท้องฟ้า', 3000, function(){ window.__skyHold = true; }]);
+    runs.push([sky ? 'หยุดท้องฟ้า ตุ๊กตา และไอคอน' : 'หยุดตุ๊กตาและไอคอน', 3000, function(){ if(window.rudyBusy) rudyBusy(3400); if(window.rudyRest && rudyRest.still) rudyRest.still(); }]);
+    function end(html){ window.__skyHold = false; busy = false; btn.disabled = false; out.innerHTML = html; }
+    function next(){
+      var r = runs[res.length]; if(!r) return end(show());
+      out.textContent = 'กำลังวัด ' + (res.length + 1) + '/' + runs.length + ' (' + r[1] / 1000 + ' วินาที)… วางโทรศัพท์นิ่ง ๆ';
+      try { r[2](); } catch(e){}
+      setTimeout(function(){ count(r[1], function(x){ if(!x) return end('วัดไม่ได้ — อย่าสลับแอปหรือล็อกจอระหว่างวัด แล้วลองใหม่'); res.push(x); next(); }); }, 250);
+    }
+    function show(){
+      var a = res[0], hz = a.hz, tip;
+      if(hz >= 100) tip = '✅ จอวิ่ง ' + hz + 'Hz — ลื่นสุดที่ iPhone ทำได้';
+      else if(hz >= 50) tip = 'ถูกจำกัดที่ 60 (ค่าเริ่มต้นของ iPhone)<br>iPhone รุ่น Pro (13 Pro ขึ้นไป) ปลดเป็น 120 ได้: การตั้งค่า → แอป → Safari → ขั้นสูง → Feature Flags → ปิด “Prefer Page Rendering Updates near 60fps” แล้วปัดปิดแอปนี้ เปิดใหม่ แล้ววัดอีกครั้ง<br>รุ่นที่ไม่ใช่ Pro จอได้สูงสุด 60';
+      else tip = 'ถูกจำกัดที่ ~' + hz + ' — โหมดประหยัดพลังงานเปิดอยู่หรือเปล่า? ปิดแล้วลองใหม่';
+      return '<div style="font-size:22px;font-weight:700;line-height:1.3;color:var(--ink);font-variant-numeric:tabular-nums">' + a.fps.toFixed(0) + ' fps</div>' +
+        '<div>จอ ~' + hz + 'Hz · สะดุด ' + a.hitch + ' ครั้งใน ' + a.s + ' วินาที</div>' +
+        res.slice(1).map(function(x, i){ return '<div>' + runs[i + 1][0] + ': ' + x.fps.toFixed(0) + ' fps · สะดุด ' + x.hitch + ' ครั้งใน ' + x.s + ' วินาที</div>'; }).join('') +
+        (sky ? '<div>ท้องฟ้า ' + sky.w + '×' + sky.h + ' จุด วาดทุก ' + rudySkyInfoEvery() + 'ms</div>' : '') + '<div style="margin-top:4px">' + tip + '</div>' +
+        (window.rudyPerfHtml ? window.rudyPerfHtml() : '');   // v406: last page changes on this phone
+    }
+    function rudySkyInfoEvery(){ var n = window.rudySkyInfo && rudySkyInfo(); return Math.round((n || sky).every); }
+    next();
   };
 })();
 </script>
@@ -23955,21 +23985,25 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     var worst = 0, slow = 0, at = 0, sum = 0; for(var i = 0; i < g.length; i++){ sum += g[i]; if(g[i] > worst){ worst = g[i]; at = sum; } if(g[i] > 26) slow++; }
     var top = Object.keys(r.acc).map(function(k){ return [k, r.acc[k]]; }).filter(function(x){ return x[1] >= 4; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, 3).map(function(x){ return x[0] + ' ' + Math.round(x[1]); }).join(', ');
     log.unshift({ t:Date.now(), k:r.k, from:r.from, to:pageId(), n:g.length, worst:Math.round(worst), slow:slow, build:r.build || 0, vt:r.vt || 0, ready:r.ready || 0,
-      at:Math.round((r.first || 0) + at), js:Math.round(r.jsMax || 0), jsAt:Math.round(r.jsAt || 0), top:top });
+      at:Math.round((r.first || 0) + at), js:Math.round(r.jsMax || 0), jsAt:Math.round(r.jsAt || 0), top:top,
+      v:typeof APP_VERSION === 'string' ? APP_VERSION : '', rel:Math.round(r.rel || 0), end:Math.round(r.end || 0), why:r.why || '' });
     log = log.slice(0, 15); try { localStorage.setItem(KEY, JSON.stringify(log)); } catch(e){}
   }
-  function tick(now){
-    if(!rec) return;
+  function tick(r, now){                                                          // r: the change this loop measures (v480)
+    if(rec !== r) return;
     if(rec.prev) rec.g.push(now - rec.prev); else rec.first = now - rec.t0; rec.prev = now;
     if(document.hidden){ rec = null; return; }
-    if(now < (window.__rudyBusyUntil || 0) + 120 || rec.g.length < 3) requestAnimationFrame(tick); else finish();
+    if(now < (window.__rudyBusyUntil || 0) + 120 || rec.g.length < 3) requestAnimationFrame(tick.bind(null, r)); else finish();
   }
-  function ping(){
-    var r = rec; if(!r) return; var now = performance.now();
+  function ping(r){
+    if(rec !== r) return; var now = performance.now();
     if(r.pt){ var late = now - r.pt - 8; if(late > (r.jsMax || 0)){ r.jsMax = late; r.jsAt = now - r.t0; } }
-    r.pt = now; setTimeout(ping, 8);
+    r.pt = now; setTimeout(function(){ ping(r); }, 8);
   }
-  window.rudyPerfMark = function(kind){ if(rec) return; rec = { k:kind, from:pageId(), g:[], prev:0, t0:performance.now(), acc:{} }; requestAnimationFrame(tick); setTimeout(ping, 8); };
+  // v480: a change that starts while the last one is still measured gets a line of its own (they used to run together)
+  window.rudyPerfMark = function(kind){ if(rec) finish(); var r = rec = { k:kind, from:pageId(), g:[], prev:0, t0:performance.now(), acc:{} }; requestAnimationFrame(tick.bind(null, r)); setTimeout(function(){ ping(r); }, 8); };
+  window.rudyPerfSlide = function(ms){ if(rec && !rec.end){ rec.rel = performance.now() - rec.t0; rec.end = rec.rel + ms; } };   // v480: the finger let go / the tap: the page slides for ms from now
+  window.rudyPerfWhy = function(t){ if(rec && !rec.why) rec.why = t; };            // v480: why a page was not ready
   window.rudyPerfAcc = function(name, ms){ var r = rec; if(r) r.acc[name] = (r.acc[name] || 0) + ms; };   // v415
   // v415: the build of any page while a change is measured; a page built ahead is labelled as such
   try {
@@ -23987,13 +24021,15 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     var dial = '';
     try { var ds = window.rudyDialBake && rudyDialBake.state(); if(ds && ds.baked) dial = '<div style="margin-top:8px">หน้าปัดเข็ม: วาดไว้ล่วงหน้าแล้ว' + (ds.text ? '' : ' (ยกเว้นตัวเลข)') + '</div>'; } catch(e){}
     if(!log.length) return dial + '<div style="margin-top:10px">ยังไม่มีบันทึกการเปลี่ยนหน้า — ลองปัด/กดเมนูไปมาสัก 5-6 ครั้ง แล้วกดวัดใหม่</div>';
-    return dial + '<div style="margin-top:12px;font-weight:700;color:var(--ink)">การเปลี่ยนหน้าล่าสุด (เครื่องนี้)</div>' + log.map(function(e){
+    return dial + '<div style="margin-top:12px;font-weight:700;color:var(--ink)">การเปลี่ยนหน้าล่าสุด (เครื่องนี้) · แอพ ' + APP_VERSION + '</div>' + log.map(function(e){
       var a = NAME[e.from] || e.from, b = NAME[e.to] || e.to, k = e.k === 'tap' ? 'กด' : (e.from === e.to ? 'ปัดแล้วเด้งกลับ' : 'ปัด');
-      var extra = e.k === 'tap' ? (e.vt ? ' · เตรียมภาพ ' + e.vt + 'ms' : '') : (e.build ? ' · สร้างหน้า ' + e.build + 'ms' + (e.ready ? ' (เตรียมไว้แล้ว)' : '') : '');
+      var extra = (e.vt ? ' · เตรียมภาพ ' + e.vt + 'ms' : '') + (e.build ? ' · สร้างหน้า ' + e.build + 'ms' : '') + (e.ready ? ' (เตรียมไว้แล้ว)' : e.why ? ' (' + String(e.why).replace(/[<>&]/g, '') + ')' : '');
+      var part = !e.end ? '' : e.at > e.end + 40 ? ' หลังเข้าที่' : e.k === 'tap' || e.at > e.rel ? ' ตอนเลื่อนเข้าที่' : ' ตอนลาก';   // v480
+      var old = e.v === APP_VERSION ? '' : ' · ' + (e.v ? String(e.v).replace(/[^v\d]/g, '') : 'รุ่นก่อน v480');
       var WK = { build:'สร้าง', warm:'เตรียม', cb:'สลับหน้า', charts:'กราฟ', replay:'แอนิเมชัน' };
       var top = String(e.top || '').split(', ').filter(Boolean).map(function(x){ var p = x.split(' '), q = p[0].split(':'); return (WK[q[0]] || q[0]) + (q[1] ? (NAME[q[1]] || q[1]) : '') + ' ' + p[1] + 'ms'; }).join(', ');
-      var why = e.at != null ? ' · ค้างตอน +' + e.at + 'ms · โค้ดค้างสุด ' + (e.js || 0) + 'ms' + (e.js > 30 ? ' (+' + e.jsAt + ')' : '') + (top ? ' · งานนาน: ' + top : '') : '';   // v415
-      return '<div style="font-variant-numeric:tabular-nums">' + k + ' ' + a + (e.from === e.to ? '' : ' → ' + b) + ' · ช้าสุด ' + e.worst + 'ms · สะดุด ' + e.slow + '/' + e.n + extra + why + '</div>';
+      var why = e.at != null ? ' · ค้างตอน +' + e.at + 'ms' + part + ' · โค้ดค้างสุด ' + (e.js || 0) + 'ms' + (e.js > 30 ? ' (+' + e.jsAt + ')' : '') + (top ? ' · งานนาน: ' + top : '') : '';   // v415
+      return '<div style="font-variant-numeric:tabular-nums">' + k + ' ' + a + (e.from === e.to ? '' : ' → ' + b) + ' · ช้าสุด ' + e.worst + 'ms · สะดุด ' + e.slow + '/' + e.n + extra + why + old + '</div>';
     }).join('');
   };
 })();
@@ -24771,8 +24807,8 @@ html.ios body.corp #ai-fab{ bottom:calc(env(safe-area-inset-bottom, 0px) + 100px
 
 /* still, like iOS: the decorative loops stop in this look (several of them — glows, box-shadow pulses,
    SVG wiggles — made the page restyle on every frame while idle). The robot keeps its bob. */
-html.ios :is(#clock-hero .hq-colon, #place-switch .place-ic, #place-switch .place-ic svg, .hwc-ring .arc, .hq-pay-ic, #slide-thumb .thumb-arrow, .nav-btn svg, .ha-bar-fill.today),
-html.ios #app-shell .topbar .user-chip::after{ animation:none !important; }
+html.ios :is(#clock-hero .hq-colon, #place-switch .place-ic svg, .hwc-ring .arc, .hq-pay-ic, #slide-thumb .thumb-arrow, .nav-btn svg, .ha-bar-fill.today),
+html.ios #app-shell .topbar .user-chip::before{ display:none !important; }
 
 /* settings: the old look pickers do nothing in this look */
 html.ios :is(#theme-pick, #sky-btn, #lg-level-wrap, #ultra-btn, #tilt-btn, #lg-card-section),
@@ -25545,26 +25581,42 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // happening, and kept hidden off screen (sw-warm). A swipe toward one then only slides it in. It is used only if
   // nothing it shows has changed since it was built (same records, employees, day, look — and minute for Home);
   // otherwise it is built again at that moment, as before. Rebuilt on every tab change; checked every 20 s.
-  var WARM = { home:1, history:1, stats:1, team:1, more:1 }, warmed = {}, warmT = 0;   // v408: every bottom tab (was Home / History)
+  var WARM = { home:1, history:1, stats:1, team:1, more:1 }, warmed = {}, warmT = 0, ownBusy = 0;   // v408: every bottom tab (was Home / History)
   // v410: a page also shows what the app keeps in local storage (work / OT start, holidays, photos, notes, goals,
   // announcements…). Any write that changes a stored value — made here or synced from the cloud — makes every copy
   // stale, so it is built again. The smoothness log (written after each swipe / tap) does not count, nor (v451) the
   // open-time log (written once per open).
-  var lsGen = 0;
+  // v480: Safari keeps no function put on localStorage itself (it stores its text as an item named "setItem"), so on the
+  // iPhone nothing was ever counted here and a copy could show an old goal, holiday or note. There the prototype is
+  // wrapped instead. Not counted: what no page shows, or what is part of the key anyway (records, team, the user).
+  var lsGen = 0, lsKey = '', UNSEEN = /^(tt_perf_log|tt_boot_log|tt_rec|tt_emp|tt_user_.*|tt_session|tt_late_notified_.*|rudy_ico3d|rudy_fab_.*|rudy_ai.*|firebase:.*|__sak|[gs]etItem|removeItem|\d+)$/;
+  function wrote(k){ k = String(k); if(!UNSEEN.test(k)){ lsGen++; lsKey = k; } }
   try {
-    var LS = window.localStorage, lsSet = LS.setItem, lsRem = LS.removeItem;
-    var lsOld = function(k){ try { return LS.getItem(k); } catch(e){ return undefined; } };
-    LS.setItem = function(k, v){ var o = lsOld(k), r = lsSet.apply(this, arguments); if(k !== 'tt_perf_log' && k !== 'tt_boot_log' && o !== String(v)) lsGen++; return r; };
-    LS.removeItem = function(k){ var o = lsOld(k), r = lsRem.apply(this, arguments); if(k !== 'tt_perf_log' && k !== 'tt_boot_log' && o !== null) lsGen++; return r; };
-    window.addEventListener('cloudKeyChanged', function(){ lsGen++; });
+    var LS = window.localStorage, SP = Storage.prototype, lsOld = function(k){ try { return SP.getItem.call(LS, k); } catch(e){ return undefined; } };
+    var watch = function(on, name, changed){
+      var real = on[name], mine = function(k, v){ var mineToo = this === LS, o = mineToo ? lsOld(k) : 0, r = real.apply(this, arguments); if(mineToo && changed(o, v)) wrote(k); return r; };
+      on[name] = mine; return on[name] === mine;
+    };
+    [['setItem', function(o, v){ return o !== String(v); }], ['removeItem', function(o){ return o !== null; }]].forEach(function(x){
+      if(!watch(LS, x[0], x[1])){ var rm = SP.removeItem; try { rm.call(LS, x[0]); } catch(e){} watch(SP, x[0], x[1]); }
+    });
+    window.addEventListener('cloudKeyChanged', function(e){ lsGen++; lsKey = (e.detail && e.detail.key) || 'cloud'; });
   } catch(e){}
-  function sig(id){
+  function sigBase(){
     try {
-      var p = [id, (typeof curUser !== 'undefined' && curUser && curUser.id) || '', (typeof todayStr === 'function' ? todayStr() : ''), document.body.className,
-        JSON.stringify(typeof records !== 'undefined' ? records : null), JSON.stringify(typeof employees !== 'undefined' ? employees : null), lsGen];
-      if(id === 'home' || id === 'team'){ var n = new Date(); p.push(n.getHours() + ':' + n.getMinutes()); }   // live times on these two (v408: Team)
-      return p.join('\u0001');
+      return [(typeof curUser !== 'undefined' && curUser && curUser.id) || '', (typeof todayStr === 'function' ? todayStr() : ''), document.body.className.replace(/ ?\bckg-not-ready\b/, ''),   // v480: that one only styles the check-in button, on hidden pages too; it came and went with the connection
+        JSON.stringify(typeof records !== 'undefined' ? records : null), JSON.stringify(typeof employees !== 'undefined' ? employees : null), lsGen].join('\u0001');
     } catch(e){ return 'x' + Math.random(); }
+  }
+  var PARTS = ['ผู้ใช้', 'วัน', 'หน้าตา', 'บันทึกเวลา', 'ทีม', 'ค่าในเครื่อง', 'นาที'];
+  function whyNot(w, was, key){                                                    // v480: for the timing log
+    if(!w || !was) return 'ยังไม่ได้เตรียม';
+    var a = String(w.sig).split('\u0001'), b = String(key).split('\u0001'), i = 0; while(i < b.length && a[i] === b[i]) i++;
+    return 'เตรียมไว้แต่เก่า: ' + (PARTS[i] || '?') + (i === 5 ? ' ' + lsKey : '');
+  }
+  function sig(id, base){   // base: sigBase() when several pages are checked together (v480)
+    var n = id === 'home' || id === 'team' ? new Date() : null;                    // live times on these two (v408: Team)
+    return (base || sigBase()) + '\u0001' + (n ? n.getHours() + ':' + n.getMinutes() : '');
   }
   function warmable(){ return !reduce && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function'; }
   function rests(m, el){ try { if(window.rudyRest && rudyRest[m]) rudyRest[m](el); } catch(e){} }   // v479: decorative animations (see v478)
@@ -25573,7 +25625,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var el = document.getElementById('page-' + id), act = document.querySelector('#app-shell .page.active');
     if(!el || !act || el === act || el.classList.contains('sw-peek') || el.classList.contains('sw-out')) return;
     var r = act.getBoundingClientRect();
-    pin(el, r.left, r.top + (document.body.scrollTop || 0), r.width); el.style.transform = tf(side * (window.innerWidth || 390) * 1.5);
+    pin(el, r.left, r.top + (document.body.scrollTop || 0), r.width); away(el, side);
     el.classList.add('sw-warm');
     window.__rudyPerfKind = 'warm'; try { _renderPageContent(id); } catch(e){} window.__rudyPerfKind = '';   // (v415: named for the timing)
     centre(el);                                                          // lays it out now, while idle
@@ -25581,18 +25633,51 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     warmed[id] = { sig:sig(id), side:side };
   }
   function warmSoon(ms){ clearTimeout(warmT); warmT = setTimeout(warmNow, ms || 600); }
+  function away(el, side){ el.style.transform = tf(side * (window.innerWidth || 390) * 1.5); }
+  // v480: every bottom tab is kept ready, not only the two beside the active one: on the owner's phone not one page
+  // change found its page ready — they came quicker than the 0.7 s + the page took to be built, and a tap goes to any
+  // tab. Nearest first, the way the person is going before the other. ตัวเลข further off waits until its chart library
+  // is there: building it loads that and the Excel library, which opening the app leaves for later on purpose (v452).
+  var heading = 1, lastI = 0;
+  function wanted(){
+    var list = tabs(), i = list.indexOf(document.querySelector('#main-nav .nav-btn.active')), act = document.querySelector('#app-shell .page.active'), o = [];
+    if(i < 0) i = Math.min(lastI, list.length - 1); lastI = i;
+    for(var d = 0; d < list.length; d++) (d ? [heading, -heading] : [1]).forEach(function(s){
+      var b = list[i + s * d], id = b && b.getAttribute('data-page');
+      if(id && WARM[id] && !(act && act.id === 'page-' + id) && !(id === 'stats' && d > 1 && !window.Chart)) o.push([id, s]);
+    });
+    return o;
+  }
   function warmNow(){
     warmT = 0;
     if(!warmable()) return;
     var now = performance.now();
-    if(st || busy || document.hidden || now < (window.__rudyBusyUntil || 0) + 200 || now - (window.__rudyScrollAt || -1e9) < 400 ||
+    if(st || busy || document.hidden || (window.__rudyBusyUntil !== ownBusy && now < (window.__rudyBusyUntil || 0) + 200) || now - (window.__rudyScrollAt || -1e9) < 400 ||
        document.querySelector('.modal-overlay.open, #confirm-overlay.open, #ai-modal.open')){ warmSoon(400); return; }
-    var list = tabs(), i = list.indexOf(document.querySelector('#main-nav .nav-btn.active')), want = {};
-    if(i >= 0) [-1, 1].forEach(function(d){ var b = list[i + d], id = b && b.getAttribute('data-page'); if(id && WARM[id]) want[id] = d; });
-    Object.keys(warmed).forEach(function(id){ if(!(id in want)) unwarm(id); });
-    var todo = Object.keys(want).filter(function(id){ var w = warmed[id], el = document.getElementById('page-' + id);
-      return !w || w.side !== want[id] || !el || !el.classList.contains('sw-warm') || w.sig !== sig(id); });
-    if(todo.length){ warmPage(todo[0], want[todo[0]]); if(todo.length > 1) warmSoon(150); }   // one page per task
+    var want = wanted(), base = sigBase();
+    Object.keys(warmed).forEach(function(id){ if(!want.some(function(x){ return x[0] === id; })) unwarm(id); });
+    var todo = want.filter(function(x){
+      var w = warmed[x[0]], el = document.getElementById('page-' + x[0]);
+      if(!w || !el || !el.classList.contains('sw-warm') || w.sig !== sig(x[0], base)) return true;
+      if(w.side !== x[1]){ w.side = x[1]; away(el, x[1]); }                          // still current, only on the other side now
+      return false;
+    });
+    if(todo.length){ warmPage(todo[0][0], todo[0][1]); if(todo.length > 1) warmSoon(150); }   // one page per task
+  }
+  // v480: the page just left is as it was built or shown (the app keeps the page on screen up to date), so it goes straight
+  // back to the ready ones — unless what it shows has changed since, or something on it was pressed or typed into.
+  var shown = null;                                                                // the page on screen: { id, sig }
+  ['click', 'input', 'change'].forEach(function(n){ document.addEventListener(n, function(e){ if(shown && e.target && e.target.closest && e.target.closest('.page.active')) shown = null; }, true); });
+  // The page that slid out (sw-out): moved off screen as it is, laid out already, nothing measured; whether it is still
+  // current is checked when it is needed, as for any ready page. Otherwise back to how it was, and hidden.
+  function putBack(pg, k, at, saved){
+    if(k && WARM[k.id] && warmable() && !pg.classList.contains('active')){
+      pin(pg, at.left, at.top, at.width); pg.style.willChange = ''; away(pg, -heading);
+      pg.classList.add('sw-warm'); pg.classList.remove('sw-out'); warmed[k.id] = { sig:k.sig, side:-heading };
+      return;
+    }
+    pg.classList.remove('sw-out', 'sw-flex'); pg.style.removeProperty('--sw-mh');
+    FIX.forEach(function(n){ pg.style[n] = saved[n] || ''; }); clear(pg);
   }
   // the next / previous tab's page, built now and placed beside the finger
   function peekHide(s){
@@ -25601,7 +25686,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var el = s.peek, id = s.peekId, side = s.side;
     s.peek = null; s.peekId = ''; s.peekFit = 0;
     if(WARM[id] && warmable() && !el.classList.contains('active')){   // v407: keep it built, back off screen
-      el.classList.add('sw-warm'); el.classList.remove('sw-peek'); el.style.willChange = ''; el.style.transform = tf(side * (window.innerWidth || 390) * 1.5);
+      el.classList.add('sw-warm'); el.classList.remove('sw-peek'); el.style.willChange = ''; away(el, side);
       warmed[id] = { sig:sig(id), side:side }; rests('hide', el);
     } else unpin(el, 'sw-peek');
   }
@@ -25687,15 +25772,16 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var btn = s.list[s.i + side], id = btn && btn.getAttribute('data-page'), el = id && document.getElementById('page-' + id);
     if(!el || el === s.pg) return;
     var b0 = performance.now();
-    var w = warmed[id], was = el.classList.contains('sw-warm'), ready = !!(w && was && w.sig === sig(id));   // v407: built ahead and still current
+    var w = warmed[id], was = el.classList.contains('sw-warm'), key = sig(id), ready = !!(w && was && w.sig === key);   // v407: built ahead and still current
     delete warmed[id];
     pin(el, s.left0, s.top0, s.w0); el.style.transform = tf(s.x + side * s.W); el.style.willChange = 'transform';
     el.classList.add('sw-peek'); el.classList.remove('sw-warm'); rests('show', el);
     if(!ready){ try { _renderPageContent(id); } catch(e){} if(was) replayCss(el); }
     else replayIn(el);                                                   // v411
-    s.peek = el; s.peekId = id; s.peekFit = centre(el);
+    s.peek = el; s.peekId = id; s.peekFit = centre(el); s.peekSig = key;
     if(window.rudyPerfNote) rudyPerfNote('build', performance.now() - b0);   // v406: render + layout of the page beside the finger
     if(ready && window.rudyPerfNote) rudyPerfNote('ready', 1);             // v407: it was built ahead
+    if(!ready && window.rudyPerfWhy) rudyPerfWhy(whyNot(w, was, key));
   }
   function glide(m, b){ try { var g = window.rudyNavGlide; if(g) g[m](b); } catch(e){} }   // v386 tab circle
   // change tab without the tap transition (v346), with the same sound
@@ -25711,19 +25797,24 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // a press the app makes itself (el.click(), not trusted) goes through, as it always did
   function shut(e){
     var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, .sw-peek, .sw-warm')) return;
-    if(e.type === 'touchstart') letGo();
+    if(e.type === 'touchstart'){ letGo(); if(busy && t.closest('.sw-out')){ land(); begin(e, document.elementFromPoint(e.touches[0].clientX, e.touches[0].clientY)); } }
     e.stopPropagation(); if(e.type === 'click') e.preventDefault();
   }
+  // v480: a swipe or tap that comes while a page still slides used to be ignored (4 of 8 quick swipes in a test). The page
+  // lands at once instead and the new one starts.
+  var cut = null;
+  function land(){ if(busy && cut) cut(); }
   ['touchstart', 'pointerdown', 'mousedown', 'click'].forEach(function(n){ document.addEventListener(n, shut, { capture:true, passive:n !== 'click' }); });
-  document.addEventListener('touchstart', function(e){
-    letGo();
-    if(busy || e.touches.length !== 1) return;
+  document.addEventListener('touchstart', function(e){ letGo(); begin(e, e.target); }, { passive:true });
+  function begin(e, on){
+    if(e.touches.length !== 1) return;
     var shell = document.getElementById('app-shell'); if(!shell || !shell.offsetWidth) return;
-    var pg = document.querySelector('#app-shell .page.active'); if(!pg || !pg.contains(e.target)) return;
-    if(blocked(e.target)) return;
+    var pg = document.querySelector('#app-shell .page.active'); if(!pg || !on || !pg.contains(on)) return;
+    if(blocked(on)) return;
+    land(); if(busy) return;
     var t = e.touches[0], now = performance.now();
     st = { x0:t.clientX, y0:t.clientY, pg:pg, lock:'', x:0, vx:0, lx:0, lt:now, side:0, peek:null, peekId:'', peekFit:0 };
-  }, { passive:true });
+  }
   document.addEventListener('touchmove', function(e){
     if(!st) return;
     var t = e.touches[0]; if(!t) return;
@@ -25777,6 +25868,9 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     if(reduce || !pg.animate){ clear(pg); if(peek) peekHide(s); nav(id, next); busy = false; return; }
     var dur = Math.round(Math.max(180, Math.min(320, 2.2 * (W - Math.abs(dx)) / Math.max(0.6, along))));
     if(window.rudyBusy) rudyBusy(dur + 220);                             // v400: through the slide (+ the new page's first paint)
+    ownBusy = window.__rudyBusyUntil; heading = -dir;
+    if(window.rudyPerfSlide) rudyPerfSlide(dur);
+    var left = shown && 'page-' + shown.id === pg.id ? shown : null, at = { left:s.left0, top:s.top0, width:s.w0 }, inA = null; shown = null;
     // keep the old page where it is on screen once it is no longer the active one
     pg.style.transform = '';
     var r = pg.getBoundingClientRect(), saved = {};
@@ -25789,22 +25883,22 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     function tidy(){
       if(done) return; done = true;
       try { out.cancel(); } catch(e){}
-      pg.classList.remove('sw-out', 'sw-flex'); pg.style.removeProperty('--sw-mh');
-      FIX.forEach(function(k){ pg.style[k] = saved[k]; });
-      clear(pg); busy = false;
+      putBack(pg, left, at, saved); busy = false; cut = null;             // v480
+      if(id !== 'stats') warmSoon(90);                                    // v480: the next one that way at once if it is not ready (ตัวเลข grows its charts first)
     }
+    cut = function(){ try { if(inA) inA.cancel(); } catch(e){} tidy(); };
     out.onfinish = tidy; setTimeout(tidy, dur + 400);
     function slideIn(np){
       if(!np || np === pg || !np.animate) return;
       np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left');
-      var inA = np.animate([{ transform:tf(dx - dir * W) }, { transform:tf(0) }], { duration:dur, easing:EASE });
+      inA = np.animate([{ transform:tf(dx - dir * W) }, { transform:tf(0) }], { duration:dur, easing:EASE });
       try { if(out.startTime != null) inA.startTime = out.startTime; } catch(e){}
     }
     if(peek){
       // the page is already built and on screen: make it the active one where it is and let it finish
       var f = s.peekFit; s.peek = null;
       if(!nav(id, next, true)){ unpin(peek, 'sw-peek'); tidy(); return; }
-      unpin(peek, 'sw-peek');
+      unpin(peek, 'sw-peek'); shown = { id:id, sig:s.peekSig };
       if(f){ peek.style.display = 'flex'; peek.style.flexDirection = 'column'; peek.style.justifyContent = 'center'; peek.style.minHeight = f + 'px'; }   // as the auto layout will
       slideIn(peek);
       return;
@@ -25822,6 +25916,53 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   }
   document.addEventListener('touchend', function(){ end(false); }, { passive:true });
   document.addEventListener('touchcancel', function(){ end(true); }, { passive:true });
+  // v480: a page opened with a tap. Safari's own transition (v346) first takes a picture of both pages, which held the
+  // phone 36-96 ms before anything moved, and draws the new one again on every frame (10 of 17 late going to Home). Here
+  // the two pages themselves move, with the same motion and times, on the phone's compositor. A page kept ready is used
+  // as it is. Only the large title no longer changes from one page's into the next: it comes with its page.
+  var EO = 'cubic-bezier(.4,0,.2,1)', EI = 'cubic-bezier(.2,.85,.25,1)', OUT = 240, IN = 380;
+  window.rudyTapSlide = function(id, back, go){
+    if(st) letGo();
+    land();
+    var pg = document.querySelector('#app-shell .page.active'), np = document.getElementById('page-' + id);
+    if(busy || !pg || !np || np === pg || !pg.animate || !warmable()) return false;
+    var went = false, saved = {};
+    try {
+      if(window.rudyBusy) rudyBusy(IN + 80); ownBusy = window.__rudyBusyUntil; rests('still');
+      if(window.rudyPerfMark) rudyPerfMark('tap');
+      var c0 = performance.now(), key = WARM[id] ? sig(id) : '', w = warmed[id], was = np.classList.contains('sw-warm'), ready = !!(w && was && w.sig === key);
+      var vh = window.innerHeight || 0, r = pg.getBoundingClientRect(), at = { left:r.left, top:r.top + (document.body.scrollTop || 0), width:r.width };
+      var left = shown && 'page-' + shown.id === pg.id ? shown : null; shown = null; heading = back ? -1 : 1; busy = true;
+      FIX.forEach(function(k){ saved[k] = pg.style[k]; });
+      if(pg.style.display === 'flex'){ pg.style.setProperty('--sw-mh', pg.style.minHeight || '0px'); pg.classList.add('sw-flex'); }
+      pin(pg, r.left, r.top, r.width); pg.classList.add('sw-out');
+      var f = was ? parseFloat(np.style.getPropertyValue('--sw-mh')) || 0 : 0;
+      if(was){ unpin(np, 'sw-warm'); rests('show', np); } delete warmed[id];
+      window.__rudySwipeSkipRender = ready ? id : null; went = true;
+      try { go(); } finally { window.__rudySwipeSkipRender = null; }
+      if(ready) replayIn(np); else { if(was) replayCss(np); var h = np.scrollHeight; f = h > 0 && h < fit() ? fit() : 0; }
+      if(f){ np.style.display = 'flex'; np.style.flexDirection = 'column'; np.style.justifyContent = 'center'; np.style.minHeight = f + 'px'; }   // as the auto layout will
+      np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left');
+      if(key) shown = { id:id, sig:key };
+      if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else if(key) rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
+      var s = back ? 1 : -1, done = false;
+      np.style.position = 'relative'; np.style.zIndex = '1';                 // over the page that leaves, as before
+      np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
+      var o = pg.animate([{ opacity:1, transform:'none' }, { opacity:0, transform:'translateX(' + (s * 36) + 'px) scale(.97)' }], { duration:OUT, easing:EO, fill:'forwards' });
+      var i = np.animate([{ opacity:0, transform:'translateX(' + (-s * 56) + 'px) scale(.98)' }, { opacity:1, transform:'none' }], { duration:IN, easing:EI });
+      var tidy = function(){
+        if(done) return; done = true;
+        try { i.cancel(); o.cancel(); } catch(e){}
+        np.style.position = ''; np.style.zIndex = ''; np.style.transformOrigin = ''; pg.style.transformOrigin = '';
+        putBack(pg, left, at, saved); busy = false; cut = null; if(id !== 'stats') warmSoon(90);
+      };
+      cut = tidy; i.onfinish = tidy; setTimeout(tidy, IN + 400);
+      return true;
+    } catch(e){
+      console.warn('[tap slide]', e); busy = false; cut = null;
+      putBack(pg, null, null, saved || {}); return went;                                                         // the change itself was made (or was not: then the old way)
+    }
+  };
   // v407: when the active tab changes (swipe, tap, code), a page that becomes active stops being a hidden copy at
   // once (before it is drawn), and the pages next to the new tab are prepared a moment later
   try {

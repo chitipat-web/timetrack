@@ -3,6 +3,9 @@
 // again on every frame, and which did show on the page being dragged in, jumping to clear as it landed; (2) letting go
 // restyled every element of both pages; (3) decorative animations ran on through the swipe, also on pages kept hidden;
 // (4) charts were drawn while the page still slid. Speed itself is not measured here: test machines differ too much.
+// v480, from the owner's phone: no page was ready when it was wanted, and taps waited for Safari's picture of the pages. Every
+// tab is kept ready now, also the page just left (never with old data); a tap moves the pages themselves; a swipe or tap
+// during a slide counts; Settings → สถานะระบบ → "วัดความลื่น" says what cost the frames.
 'use strict';
 const { ok, section, finish, crash, launch, openApp, ADMIN, WORKER, WORKER2, monthRecords } = require('../lib/harness');
 
@@ -47,6 +50,12 @@ let b;
   const wide = await p.evaluate(() => { const bad = []; const walk = rs => { for (const r of rs) { if (!r.selectorText){ if (r.cssRules) walk(r.cssRules); continue; } for (const s of r.selectorText.split(/,(?![^(]*\))/)) if (/\.active(:[\w-]+)?\s*(>\s*)?\*\s*$/.test(s.trim()) || (/\.sw-(out|peek|warm)/.test(s) && r.style.pointerEvents)) bad.push(s.trim()); } }; for (const s of document.styleSheets) { try { walk(s.cssRules); } catch (e) {} } return bad; });
   ok(!wide.length, 'no rule that makes the browser restyle everything in a page when its tab changes ' + JSON.stringify(wide));
   ok(await p.evaluate(() => { const s = getComputedStyle(document.querySelector('.nav-btn.active svg')); return s.position + s.zIndex; }) === 'relative1', "the active tab's icon still sits above its highlight");
+
+  // v480: a box-shadow (or colour, size, place) that changes without end is drawn again 60 times a second, on every page
+  const costly = await p.evaluate(async () => { const o = new Set(); for (const id of ['home', 'more', 'settings', 'home']) { const t = document.querySelector(`.nav-btn[data-page=${id}]`); if (t) t.click(); else showPage(id); await new Promise(r => setTimeout(r, 900)); document.getAnimations().filter(a => a.playState === 'running' && a.animationName && a.effect.getComputedTiming().iterations === Infinity).forEach(a => a.effect.getKeyframes().forEach(k => Object.keys(k).forEach(n => { if (!/^(transform|opacity|offset|computedOffset|easing|composite)$/.test(n)) o.add(a.animationName + ':' + n); }))); } return [...o]; });
+  ok(!costly.length, 'every endless decorative animation is moved by the graphics chip (transform / opacity only) ' + JSON.stringify(costly));
+  const dot = await p.evaluate(() => { const c = document.querySelector('.topbar .user-chip'), b = getComputedStyle(c, '::before'), a = getComputedStyle(c, '::after'); return [b.animationName, b.width, b.right, a.width, a.right, a.backgroundColor].join(); });
+  ok(dot === 'wgDot,24px,-6px,10px,1px,rgb(48, 209, 88)', "the online dot keeps its ring, centred on it " + dot);
 
   section('a swipe: home → ย้อนหลัง');
   await warm(p); await p.waitForTimeout(400);
@@ -94,10 +103,72 @@ let b;
   if (!charts) console.log('  · chart.js did not arrive — not checked');
   else {
     await p.waitForTimeout(500);
-    await p.evaluate(() => { window.__grow = []; const c = [...document.querySelectorAll('#page-stats canvas')].map(x => Chart.getChart(x)).filter(Boolean); c.forEach(ch => { const r = ch.reset; ch.reset = function () { window.__grow.push(!!document.querySelector('.sw-out, .sw-peek')); return r.apply(this, arguments); }; }); });
+    await p.evaluate(() => { window.__grow = []; const r = Chart.prototype.reset; Chart.prototype.reset = function () { if (this.canvas.closest('#page-stats')) window.__grow.push(!!document.querySelector('.sw-out, .sw-peek')); return r.apply(this, arguments); }; });
     await drag(p, 340, 120); await finger(p, 'touchend', 120); await p.waitForFunction(() => window.__grow.length, null, { timeout: 5000 }); await p.waitForTimeout(600);
     const g = await p.evaluate(() => ({ grow: window.__grow, hidden: [...document.querySelectorAll('#page-stats canvas')].filter(c => c.style.visibility === 'hidden').length }));
     ok(g.grow.length && !g.grow.includes(true) && !g.hidden, `ตัวเลข: ${g.grow.length} charts grow after the slide, all shown`);
   }
+  const still = () => p.waitForFunction(() => !document.querySelector('.sw-out, .sw-peek'));
+  const tidyPage = () => p.evaluate(() => { const a = document.querySelector('.page.active'); return [a.style.transform, a.style.position, a.style.zIndex, a.style.top, a.style.transformOrigin].join('') + [...document.querySelectorAll('.page:not(.active)')].filter(e => { const c = getComputedStyle(e); return c.display !== 'none' && c.opacity !== '0'; }).map(e => ' ' + e.id + ' shows'); });
+  const tap = id => p.evaluate(id => document.querySelector(`.nav-btn[data-page=${id}]`).click(), id);
+
+  section('every tab is ready');
+  await tap('home'); await still();
+  const all = await p.waitForFunction(() => ['history', 'stats', 'team', 'more'].every(x => document.querySelector(`#page-${x}.sw-warm`)), null, { timeout: 15000 }).then(() => true, () => false);
+  ok(all, 'on home all four other tabs are kept ready off screen');
+  ok(await p.evaluate(() => [...document.querySelectorAll('.sw-warm')].every(e => { const q = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '0' && (q.left >= innerWidth || q.right <= 0); }) && document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth), 'none of them can be seen, and the page does not scroll sideways');
+
+  section('a tap moves the pages themselves');
+  await p.evaluate(() => { window.__vt = 0; const v = document.startViewTransition; if (v) document.startViewTransition = function () { window.__vt++; return v.apply(this, arguments); }; window.__built = []; const b = window._renderPageContent; window._renderPageContent = function (id) { window.__built.push(id); return b.apply(this, arguments); }; localStorage.removeItem('tt_perf_log'); });
+  await tap('team');
+  const mv = await p.evaluate(() => ({ out: document.getElementById('page-home').classList.contains('sw-out'), run: document.getElementById('page-team').getAnimations().length, vt: window.__vt, built: window.__built.slice(), act: document.querySelector('.page.active').id }));
+  ok(mv.act === 'page-team' && mv.out && mv.run && !mv.vt && !mv.built.length, 'home slides out, ทีม comes in as it was kept, no picture of the pages is taken ' + JSON.stringify(mv));
+  await still(); await p.waitForTimeout(300);
+  ok(await tidyPage() === '', 'nothing of the slide is left on the pages ' + JSON.stringify(await tidyPage()));
+  ok(await p.evaluate(() => document.querySelector('#page-home').classList.contains('sw-warm')), 'home goes straight back to the ready ones');
+  await tap('more'); await tap('history'); await tap('stats');
+  ok(await active(p) === 'stats', 'three quick taps: the last one counts'); await still(); await p.waitForTimeout(500);
+  ok(await active(p) === 'stats' && await tidyPage() === '', 'and nothing is left over ' + JSON.stringify(await tidyPage()));
+  await p.evaluate(() => { document.body.scrollTop = 300; }); await p.waitForTimeout(250);
+  await p.evaluate(() => showPage('settings')); await still(); await p.waitForTimeout(500);
+  ok(await active(p) === 'settings' && await tidyPage() === '' && await p.evaluate(() => document.body.scrollTop) === 0, 'from a scrolled page to ตั้งค่า (not a tab): opens at its top');
+
+  section('a page kept from before never shows old data');
+  await tap('home'); await still(); await p.waitForTimeout(900); await tap('more'); await still(); await p.waitForTimeout(300);
+  await p.evaluate(() => { const n = todayStr(); records = records.concat([{ id: 'new1', empId: curUser.id, date: n, checkIn: '03:21', checkOut: '', checkInTs: Date.now() - 3600000, otMin: 0, isLate: false, note: '' }]); });
+  ok(await p.evaluate(() => document.querySelector('#page-home.sw-warm') && !document.getElementById('page-home').textContent.includes('03:21')), 'home was kept without the check-in made meanwhile');
+  await tap('home');
+  ok(await p.evaluate(() => document.getElementById('page-home').textContent.includes('03:21')), 'opened again, it shows it from the first frame'); await still(); await p.waitForTimeout(500);
+  await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 });
+  await tap('history'); await still(); await p.waitForTimeout(300); await p.mouse.click(200, 90); await p.evaluate(() => { window.__built.length = 0; });
+  await tap('home'); await still(); await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 });
+  ok(await p.evaluate(() => window.__built.includes('history')), 'a page something was pressed on is built again');
+
+  const built = async (id, change) => {              // is the ready copy of a page built again after a change made elsewhere?
+    await tap('home'); await still(); await p.waitForFunction(x => document.querySelector(`#page-${x}.sw-warm`), id, { timeout: 15000 }); await p.waitForTimeout(1200);
+    await p.evaluate(c => { window.__built.length = 0; (0, eval)(c); }, change); await tap(id); const r = await p.evaluate(() => window.__built.slice()); await still(); await p.waitForTimeout(200); return r.includes(id);
+  };
+  ok(!await built('stats', '0'), 'nothing changed: used as it is');
+  ok(await built('stats', "localStorage.setItem('tt_goal_a1', '" + '{"h":123}' + "')"), 'a value kept on the phone changed (a goal): built again');
+  ok(await built('stats', "localStorage.removeItem('tt_goal_a1')"), 'and when it is taken away');
+  ok(!await built('stats', "document.body.classList.toggle('ckg-not-ready'); localStorage.setItem('tt_perf_log', '[]'); localStorage.setItem('firebase:host:x', String(Math.random()))"), 'the check-in button getting ready, the timing log, Firebase notes: no reason to');
+  await p.evaluate(() => { document.body.classList.remove('ckg-not-ready'); localStorage.removeItem('firebase:host:x'); });
+  ok(await p.evaluate(() => Storage.prototype.getItem.call(localStorage, 'removeItem') === null), 'Safari: no function left behind as a stored value by this');
+
+  section('quick swipes all count');
+  await tap('home'); await still(); await p.waitForFunction(() => ['history', 'stats', 'team', 'more'].every(x => document.querySelector(`#page-${x}.sw-warm`)), null, { timeout: 15000 }); await p.waitForTimeout(300);
+  const path = [];
+  for (let k = 0; k < 4; k++) { await drag(p, 340, 150); await finger(p, 'touchend', 150); path.push(await active(p)); await p.waitForTimeout(60); }   // the next finger is down long before the slide ends
+  ok(path.join() === 'history,stats,team,more', 'four swipes 60 ms apart: ' + path.join(' → ')); await still(); await p.waitForTimeout(700);
+  ok(await active(p) === 'more' && await tidyPage() === '', 'nothing is left over ' + JSON.stringify(await tidyPage()));
+  const V = await p.evaluate(() => APP_VERSION), log = await p.evaluate(() => rudyPerfLog().slice(0, 4));
+  ok(log.length === 4 && log.map(e => e.from).join() === 'team,stats,history,home' && log.every(e => e.ready && e.v === V && e.end > e.rel), 'the timing log has a line for each, every page was ready ' + JSON.stringify(log.map(e => [e.from, e.to, e.ready, e.why])));
+
+  section('วัดความลื่น says what costs the frames');
+  await p.evaluate(() => { showPage('settings'); }); await still(); await p.waitForTimeout(300); await p.evaluate(() => onMeasureFps());
+  await p.waitForFunction(() => !document.getElementById('fps-run-btn').disabled, null, { timeout: 40000 });
+  const fps = await p.evaluate(() => ({ t: document.getElementById('fps-out').innerText, sky: !!rudySkyInfo(), hold: window.__skyHold }));
+  ok(/fps/.test(fps.t) && /หยุดตุ๊กตาและไอคอน: \d+ fps|หยุดท้องฟ้า ตุ๊กตา และไอคอน: \d+ fps/.test(fps.t) && (!fps.sky || /หยุดท้องฟ้า: \d+ fps/.test(fps.t)) && !fps.hold, 'normal, with the sky held, with everything held ' + JSON.stringify(fps.t.slice(0, 200)));
+  ok(new RegExp('แอพ ' + V).test(fps.t) && /เตรียมไว้แล้ว/.test(fps.t) && /ตอนลาก|ตอนเลื่อนเข้าที่|หลังเข้าที่/.test(fps.t), 'the app version, ready pages and the moment are in the list');
   ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
 })().catch(crash).finally(async () => { try { await b.close(); } catch (e) {} finish(); });

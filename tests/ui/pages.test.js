@@ -42,6 +42,7 @@ function records() {
       // once at the old 10 s
       const opened = await p.waitForFunction(id => { const a = document.querySelector('.page.active'); return !!a && a.id === id; },
         'page-' + pg, { timeout: 30000 }).then(() => true, () => false);
+      await p.waitForFunction(() => !document.querySelector('.sw-out'), null, { timeout: 15000 }).catch(() => {});   // v480: the page has slid in
       await p.waitForTimeout(500);   // let the page settle (charts, count-ups)
       const st = await p.evaluate(() => {
         const page = document.querySelector('.page.active'), W = innerWidth;
