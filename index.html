@@ -4497,9 +4497,10 @@ function saveOTStart(){localStorage.setItem('tt_ot_start',document.getElementByI
 // Personal keys (each user has their own)
 const PERSONAL_KEY_PREFIXES = [
   'tt_dark','tt_notif_','tt_notes_','tt_sal_','tt_user_',
-  'tt_late_','tt_early_','tt_monthly_','tt_remind_','tt_ann_read','tt_photo_',
+  'tt_late_','tt_early_','tt_monthly_','tt_remind_','tt_ann_read',
   'tt_absent_',  // v430: why a working day was missed — one map per person (see the absence module)
-  'tt_clock_face'   // v458: the clock face (digital / analog) — kept with the account, so it survives clearing the phone's cache
+  'tt_clock_face',  // v458: the clock face (digital / analog) — kept with the account, so it survives clearing the phone's cache
+  'tt_goal_'        // v481: the month's goal (hours); it was kept on the phone only
 ];
 // Shared keys (admin sets, everyone sees)
 const SHARED_KEY_PREFIXES = [
@@ -4508,7 +4509,8 @@ const SHARED_KEY_PREFIXES = [
 ];
 // Keys that have their own dedicated Firebase paths (skip generic sync)
 const SKIP_KEY_PREFIXES = [
-  'tt_emp','tt_rec','tt_announces','tt_fb','tt_ot_migrated_'
+  'tt_emp','tt_rec','tt_announces','tt_fb','tt_ot_migrated_',
+  'tt_photo_'       // v481: photos/{uid} (each account also got a copy of the whole team's photos, sent up on every open)
 ];
 
 function _isPersonalKey(key){
@@ -4532,150 +4534,207 @@ function _firebasePath(key){
   return null; // skip
 }
 
-// Debounce writes to Firebase (prevent flood when user types fast)
-const _writeQueue = new Map(); // key → {value, timer}
-const WRITE_DEBOUNCE_MS = 400;
-
-function _queueCloudWrite(key, value){
-  if(!fbConn || typeof db==='undefined') return;
-  const path = _firebasePath(key);
-  if(!path) return;
-  // Cancel previous queued write for this key
-  if(_writeQueue.has(key)){
-    clearTimeout(_writeQueue.get(key).timer);
-  }
-  const timer = setTimeout(() => {
-    _writeQueue.delete(key);
-    try{
-      if(value === null || value === undefined){
-        db.ref(path).remove().catch(()=>{});
-      } else {
-        db.ref(path).set(value).catch(()=>{});
-      }
-    }catch(e){}
-  }, WRITE_DEBOUNCE_MS);
-  _writeQueue.set(key, {value, timer});
+// v481: which values this phone changed and the cloud does not have yet. Before, (1) Safari — every iPhone — never sent a
+// change at all: it keeps no function put on localStorage itself, so the wrappers below were not there; the prototype is
+// wrapped now, which works everywhere; (2) every open sent up everything on the phone, half a second in, whether or not
+// the cloud had something newer, as one write that is refused whole when one part may not be written (an employee and
+// the team's settings); (3) a change made offline was dropped. Now a change is marked until the cloud confirms it, a
+// marked value is not overwritten by an older one from the cloud, and for all others the cloud is right. Of a list or a
+// map (notes, holidays, the edit log) only what was changed here goes up, so another device's entries stay.
+const SYNC_MARKS = 'rudy_sync_v1';   // this phone only
+const _LS = window.localStorage, _LSP = Storage.prototype, _rawGet = _LSP.getItem, _rawSet = _LSP.setItem, _rawDel = _LSP.removeItem;
+const _localGet = k => _rawGet.call(_LS, k);
+const _origSetItem = (k, v) => _rawSet.call(_LS, k, v);      // straight to the phone's storage: not a change to send
+const _origRemoveItem = k => _rawDel.call(_LS, k);
+let _marks = { dirty:{}, base:{}, seen:{} };                 // dirty: changed here (→ whose) · base: a list / map as it was before that · seen: was in the cloud
+let _cloudCopy = { personal:null, shared:null };             // the cloud's latest answer; null until the first one
+const _notStored = new Map();                                // values the phone had no room for: sent from here
+const _mine = k => _notStored.has(k) ? _notStored.get(k) : _localGet(k);
+function _saveMarks(){ try{ _origSetItem(SYNC_MARKS, JSON.stringify(_marks)); }catch(e){} }
+function _syncScope(key){
+  if(_shouldSkipKey(key)) return null;
+  if(_isSharedKey(key)) return 'shared';
+  if(!_isPersonalKey(key)) return null;
+  // a value named after a person belongs to that person only (somebody else may have used this phone before)
+  return /^tt_(notes|sal|goal|absent|user)_/.test(key) && curUser && !key.includes(curUser.id) ? null : 'personal';
 }
+const _sendsItself = key => key.startsWith('tt_absent_');    // the absence module merges it into the cloud by date (v433)
+const _cloudText = v => typeof v === 'string' ? v : JSON.stringify(v);
 
-// Wrap localStorage.setItem
-const _origSetItem = localStorage.setItem.bind(localStorage);
-localStorage.setItem = function(key, value){
+(function(){
+  try{
+    const had = _localGet(SYNC_MARKS);
+    if(had){ const m = JSON.parse(had); ['dirty','base','seen'].forEach(k => { if(m && m[k] && typeof m[k] === 'object') _marks[k] = m[k]; }); }
+    else {
+      // First open with these marks. Where the old wrappers never worked, a personal value may hold a change that was
+      // never sent: this phone's copy goes up (notes and read announcements join the cloud's). The team's settings are
+      // left as the cloud has them, as the team uses them.
+      const probe = function(){}; _LS.setItem = probe;
+      if(_LS.setItem === probe) delete _LS.setItem;
+      else for(let i = 0; i < _LS.length; i++){ const k = _LS.key(i); if(!_shouldSkipKey(k) && !_isSharedKey(k) && _isPersonalKey(k) && !_sendsItself(k)){ _marks.dirty[k] = ''; if(/^tt_(notes_|ann_read)/.test(k)) _marks.base[k] = null; } }
+      _saveMarks();
+    }
+    ['setItem','removeItem'].forEach(_origRemoveItem);       // the text of those functions, stored as items by Safari
+  }catch(e){ console.warn('[Cloud] marks:', e); }
+})();
+
+// Debounce writes to Firebase (prevent flood when user types fast)
+const _writeQueue = new Map(); // key → timer
+const WRITE_DEBOUNCE_MS = 400;
+function _queueCloudWrite(key){
+  clearTimeout(_writeQueue.get(key));
+  _writeQueue.set(key, setTimeout(() => _sendToCloud(key), WRITE_DEBOUNCE_MS));
+}
+const _LIST = /^[\[{]/;                                       // a stored list or map
+// What was changed here (local against base) put into what the cloud has now
+function _merged(cloud, local, base){
+  try{
+    const J = JSON.stringify, c = JSON.parse(cloud), l = JSON.parse(local), b = JSON.parse(base || 'null'), map = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    if(Array.isArray(c) && Array.isArray(l)){
+      const was = new Set((Array.isArray(b) ? b : []).map(x => J(x))), now = new Set(l.map(x => J(x))), there = new Set(c.map(x => J(x)));
+      return J(l.filter(x => !was.has(J(x)) && !there.has(J(x))).concat(c.filter(x => now.has(J(x)) || !was.has(J(x)))));
+    }
+    if(map(c) && map(l)){
+      const o = map(b) ? b : {}, out = Object.assign({}, c);
+      Object.keys(l).forEach(k => { if(J(l[k]) !== J(o[k])) out[k] = l[k]; });
+      Object.keys(o).forEach(k => { if(!(k in l)) delete out[k]; });
+      return J(out);
+    }
+  }catch(e){}
+  return local;
+}
+function _changedHere(key, before){
+  const scope = _syncScope(key); if(!scope || _sendsItself(key)) return;
+  if(!(key in _marks.dirty) && _LIST.test(before || _mine(key) || '')) _marks.base[key] = before;
+  _marks.dirty[key] = curUser ? curUser.id : '';
+  _saveMarks(); _queueCloudWrite(key);
+}
+// Not possible now (offline, signed out, the cloud's copy not known yet) → stays marked and goes later, see _sendMarked.
+function _sendToCloud(key){
+  clearTimeout(_writeQueue.get(key)); _writeQueue.delete(key);
+  if(!(key in _marks.dirty) || !fbConn || !curUser || typeof db === 'undefined') return;
+  const whose = _marks.dirty[key], scope = _syncScope(key), path = _firebasePath(key);
+  if(whose && whose !== curUser.id) return;
+  if(!scope) return;
+  if(!path){ delete _marks.dirty[key]; _saveMarks(); return; }                        // may not be written by this person
+  if(!_cloudCopy[scope]) return;
+  const value = _mine(key);
+  const settled = () => { delete _marks.dirty[key]; delete _marks.base[key]; _notStored.delete(key); };
+  try{
+    const ref = db.ref(path), base = _marks.base[key];
+    const sent = value === null ? ref.remove().then(() => null)
+      : base !== undefined && _LIST.test(value) ? ref.transaction(cur => cur === null ? value : _merged(_cloudText(cur), value, base)).then(r => { const v = r.snapshot.val(); return v === null ? value : _cloudText(v); })
+      : ref.set(value).then(() => value);
+    sent.then(final => {
+      if(_mine(key) !== value) return;   // changed again meanwhile: that one is on its way
+      settled(); if(final === null) delete _marks.seen[key]; else _marks.seen[key] = 1; _saveMarks();
+      if(final !== value) _applyRemoteToLocal(key, final);                             // with the other device's entries
+    }, err => {
+      if(!/permission/i.test((err && (err.code || err.message)) || '')) return;       // try again later
+      settled(); _saveMarks(); _takeFromCloud(scope);                                  // refused: the cloud's value stands
+    });
+  }catch(e){ console.warn('[Cloud] write failed:', key, e); }
+}
+function _sendMarked(){ Object.keys(_marks.dirty).forEach(_sendToCloud); }
+document.addEventListener('visibilitychange', () => { if(document.hidden) [..._writeQueue.keys()].forEach(_sendToCloud); });   // leaving: send now, not in 0.4 s
+
+// Wrap setItem / removeItem — of localStorage only (sessionStorage shares the prototype)
+_LSP.setItem = function(key, value){
+  if(this !== _LS) return _rawSet.apply(this, arguments);
+  key = String(key); value = String(value);
+  const before = _localGet(key);
   // iOS Safari caps localStorage at ~5MB. A QuotaExceededError here
   // would crash every caller (saveRec/saveEmp run right after check-in!).
   // Swallow it: the cloud write below + Firebase remain the source of
   // truth, so a full local cache is degraded-but-working, not broken.
   try {
-    _origSetItem(key, value);
+    _origSetItem(key, value); _notStored.delete(key);
   } catch(e) {
     console.warn('[LS] setItem failed (quota?):', key, e && e.name);
     // Best-effort recovery: drop large non-critical caches, retry once
     try {
-      const _rawRemove = Storage.prototype.removeItem.bind(localStorage);
       const dropable = ['tt_rec_cache', 'tt_emp_cache', 'tt_photo_'];
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i);
+      for (let i = _LS.length - 1; i >= 0; i--) {
+        const k = _LS.key(i);
         if (k && dropable.some(function(p){ return k.indexOf(p) === 0; })) {
-          _rawRemove(k);
+          _origRemoveItem(k);
         }
       }
-      _origSetItem(key, value);
-    } catch(e2) { /* still failing — give up silently, cloud has it */ }
+      _origSetItem(key, value); _notStored.delete(key);
+    } catch(e2) { if(_syncScope(key)) _notStored.set(key, value); /* still failing — give up silently, cloud has it */ }
   }
-  if(!_shouldSkipKey(key)) _queueCloudWrite(key, value);
+  if(before !== value) _changedHere(key, before);
 };
-
-// Wrap localStorage.removeItem
-const _origRemoveItem = localStorage.removeItem.bind(localStorage);
-localStorage.removeItem = function(key){
-  _origRemoveItem(key);
-  if(!_shouldSkipKey(key)) _queueCloudWrite(key, null);
+_LSP.removeItem = function(key){
+  if(this !== _LS) return _rawDel.apply(this, arguments);
+  key = String(key);
+  const before = _localGet(key);
+  _origRemoveItem(key); _notStored.delete(key);
+  if(before !== null) _changedHere(key, before);
 };
 
 // Track listeners so we can detach on logout
 const _cloudListeners = [];
-let _isApplyingRemote = false; // prevent echo writes
 
 // Apply remote value to local without triggering cloud write
 function _applyRemoteToLocal(key, value){
-  _isApplyingRemote = true;
   try{
-    if(value === null || value === undefined){
-      _origRemoveItem(key);
-    } else {
-      _origSetItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+    if(value === null || value === undefined) _origRemoveItem(key);
+    else _origSetItem(key, _cloudText(value));
+  }catch(e){ console.warn('[Cloud] no room for', key, e && e.name); return; }
+  // Trigger UI refresh event
+  window.dispatchEvent(new CustomEvent('cloudKeyChanged', {detail:{key, value}}));
+}
+// The cloud's values → this phone, except what this phone changed and the cloud has not confirmed
+function _takeFromCloud(scope){
+  let marked = false;
+  Object.entries(_cloudCopy[scope] || {}).forEach(([key, value]) => {
+    if(_shouldSkipKey(key)) return;
+    if(!_marks.seen[key]){ _marks.seen[key] = 1; marked = true; }
+    if(key in _marks.dirty) return;
+    if(_localGet(key) !== _cloudText(value)) _applyRemoteToLocal(key, value);
+  });
+  if(marked) _saveMarks();
+}
+// The first answer after signing in: send what waits here, and what the cloud has never had
+function _settleWithCloud(scope){
+  const cloud = _cloudCopy[scope], keys = new Set(Object.keys(_marks.dirty));
+  for(let i = 0; i < _LS.length; i++) keys.add(_LS.key(i));
+  keys.forEach(key => {
+    if(_syncScope(key) !== scope) return;
+    const local = _mine(key), there = _cloudKey(key) in cloud, theirs = there ? _cloudText(cloud[_cloudKey(key)]) : null;
+    if(key in _marks.dirty){
+      if(_marks.dirty[key] && _marks.dirty[key] !== curUser.id) return;
+      if(local === theirs){ delete _marks.dirty[key]; delete _marks.base[key]; return; }
+      _sendToCloud(key);
+    } else if(!there && local !== null && !_marks.seen[key] && (scope === 'personal' || isAdmin())){
+      _marks.dirty[key] = curUser.id; _sendToCloud(key);
     }
-    // Trigger UI refresh event
-    window.dispatchEvent(new CustomEvent('cloudKeyChanged', {detail:{key, value}}));
-  } finally {
-    _isApplyingRemote = false;
-  }
+  });
+  _saveMarks();
 }
 
 // Setup realtime listeners for ALL personal + shared data
 async function setupRealtimeCloudSync(){
-  if(!fbConn || typeof db==='undefined' || !curUser) return;
+  if(typeof db==='undefined' || !curUser) return;      // offline too: the answer comes once connected (v481)
   // Detach old listeners first
   _cloudListeners.forEach(({ref}) => { try{ ref.off(); }catch(e){} });
   _cloudListeners.length = 0;
-
-  // 1. Personal data — listen to /userdata/{uid}
-  const personalRef = db.ref(`userdata/${curUser.id}`);
-  const personalCb = personalRef.on('value', snap => {
-    const data = snap.val();
-    if(!data) return;
-    Object.entries(data).forEach(([cloudKey, value]) => {
-      const localKey = cloudKey;
-      const existing = localStorage.getItem(localKey);
-      const newVal = typeof value === 'string' ? value : JSON.stringify(value);
-      if(existing !== newVal){
-        _applyRemoteToLocal(localKey, value);
-      }
+  _cloudCopy = { personal:null, shared:null };
+  // 1. Personal data: /userdata/{uid} · 2. Shared data: /shared
+  [['personal', db.ref(`userdata/${curUser.id}`)], ['shared', db.ref('shared')]].forEach(([scope, ref]) => {
+    const cb = ref.on('value', snap => {
+      const first = !_cloudCopy[scope];
+      _cloudCopy[scope] = snap.val() || {};
+      if(first) _settleWithCloud(scope);
+      _takeFromCloud(scope);
+    }, err => {
+      console.warn('[Cloud] ' + scope + ' listen error:', err);
+      if(!_cloudCopy[scope]){ _cloudCopy[scope] = {}; _sendMarked(); }   // may not be read: what was changed here is still sent
     });
-  }, err => console.warn('[Cloud] Personal listen error:', err));
-  _cloudListeners.push({ref:personalRef, cb:personalCb, type:'personal'});
-
-  // 2. Shared data — listen to /shared
-  const sharedRef = db.ref('shared');
-  const sharedCb = sharedRef.on('value', snap => {
-    const data = snap.val();
-    if(!data) return;
-    Object.entries(data).forEach(([cloudKey, value]) => {
-      const localKey = cloudKey;
-      const existing = localStorage.getItem(localKey);
-      const newVal = typeof value === 'string' ? value : JSON.stringify(value);
-      if(existing !== newVal){
-        _applyRemoteToLocal(localKey, value);
-      }
-    });
-  }, err => console.warn('[Cloud] Shared listen error:', err));
-  _cloudListeners.push({ref:sharedRef, cb:sharedCb, type:'shared'});
-
+    _cloudListeners.push({ref, cb, type:scope});
+  });
   console.log('[Cloud] Realtime listeners attached');
-}
-
-// Initial push of all matching local keys to Firebase
-async function pushAllLocalToCloud(){
-  if(!fbConn || typeof db==='undefined' || !curUser) return;
-  const personalUpdates = {};
-  const sharedUpdates = {};
-  for(let i=0; i<localStorage.length; i++){
-    const key = localStorage.key(i);
-    if(_shouldSkipKey(key)) continue;
-    const value = localStorage.getItem(key);
-    if(_isPersonalKey(key)){
-      personalUpdates[`userdata/${curUser.id}/${_cloudKey(key)}`] = value;
-    } else if(_isSharedKey(key)){
-      if(key === 'tt_ai_key' && !(typeof isAdmin === 'function' && isAdmin())) continue;   // v287
-      sharedUpdates[`shared/${_cloudKey(key)}`] = value;
-    }
-  }
-  const allUpdates = {...personalUpdates, ...sharedUpdates};
-  if(Object.keys(allUpdates).length > 0){
-    try{
-      await db.ref('/').update(allUpdates);
-      console.log('[Cloud] Initial push:', Object.keys(allUpdates).length, 'keys');
-    }catch(e){ console.warn('[Cloud] Initial push failed:', e); }
-  }
 }
 
 // React to cloud changes — refresh relevant UI
@@ -4693,6 +4752,8 @@ window.addEventListener('cloudKeyChanged', e => {
       if(btn) btn.textContent = isDark ? '☀️' : '🌙';
     } else if(key === 'tt_clock_face'){
       if(typeof window.hqFaceApply === 'function') window.hqFaceApply();   // v458: the face chosen on this account
+    } else if(key.startsWith('tt_goal_')){
+      if(document.getElementById('page-stats')?.classList.contains('active')) renderStats();   // v481
     } else if(key.startsWith('tt_notif_')){
       if(typeof initPushSettings === 'function') initPushSettings();
     } else if(key === 'tt_editlog'){
@@ -5037,9 +5098,7 @@ function initApp(){
   loadAnnounces();
   initPushSettings();
   // Setup realtime cloud sync (listens to personal + shared data)
-  setupRealtimeCloudSync();
-  // Push any local-only data that hasn't been to cloud yet
-  setTimeout(pushAllLocalToCloud, 500);
+  setupRealtimeCloudSync();   // …and, with the cloud's first answer, sends what only this phone has (v481)
   // Sync photo from Firebase if localStorage was cleared
   loadPhotoFromFirebase();
   // Load all team photos for display
@@ -10850,7 +10909,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v480';
+const APP_VERSION = 'v481';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -10868,6 +10927,7 @@ db.ref('.info/connected').on('value', snap => {
   if(snap.val() === true) {
     hideConnectionError();
     fbConn = true;
+    setTimeout(_sendMarked, 300);   // v481: what was changed while offline
   } else {
     // Only show error if we've been connected before (not first load)
     if(fbConn) showConnectionError('Firebase ขาดการเชื่อมต่อ — ใช้ข้อมูล offline');
@@ -25589,19 +25649,15 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // announcements…). Any write that changes a stored value — made here or synced from the cloud — makes every copy
   // stale, so it is built again. The smoothness log (written after each swipe / tap) does not count, nor (v451) the
   // open-time log (written once per open).
-  // v480: Safari keeps no function put on localStorage itself (it stores its text as an item named "setItem"), so on the
-  // iPhone nothing was ever counted here and a copy could show an old goal, holiday or note. There the prototype is
-  // wrapped instead. Not counted: what no page shows (such as "told once today" marks), or what is part of the key anyway (records, team, the user).
-  var lsGen = 0, lsKey = '', UNSEEN = /^(tt_perf_log|tt_boot_log|tt_rec|tt_emp|tt_user_.*|tt_session|tt_(late_notified|early_reminded|co_reminded|smart_remind|monthly|anom|coin)_.*|rudy_ico3d|rudy_fab_.*|rudy_ai.*|firebase:.*|__sak|[gs]etItem|removeItem|\d+)$/;
+  // v480/v481: counted on the prototype — Safari keeps no function put on localStorage itself, so on the iPhone nothing was
+  // ever counted here and a copy could show an old goal, holiday or note. Not counted: what no page shows (such as "told once today" marks), or what is part of the key anyway (records, team, the user).
+  var lsGen = 0, lsKey = '', UNSEEN = /^(tt_perf_log|tt_boot_log|tt_rec|tt_emp|tt_user_.*|tt_session|tt_(late_notified|early_reminded|co_reminded|smart_remind|monthly|anom|coin)_.*|rudy_ico3d|rudy_fab_.*|rudy_ai.*|firebase:.*|__sak|rudy_sync_v1|\d+)$/;
   function wrote(k){ k = String(k); if(!UNSEEN.test(k)){ lsGen++; lsKey = k; } }
   try {
     var LS = window.localStorage, SP = Storage.prototype, lsOld = function(k){ try { return SP.getItem.call(LS, k); } catch(e){ return undefined; } };
-    var watch = function(on, name, changed){
-      var real = on[name], mine = function(k, v){ var mineToo = this === LS, o = mineToo ? lsOld(k) : 0, r = real.apply(this, arguments); if(mineToo && changed(o, v)) wrote(k); return r; };
-      on[name] = mine; return on[name] === mine;
-    };
     [['setItem', function(o, v){ return o !== String(v); }], ['removeItem', function(o){ return o !== null; }]].forEach(function(x){
-      if(!watch(LS, x[0], x[1])){ var rm = SP.removeItem; try { rm.call(LS, x[0]); } catch(e){} watch(SP, x[0], x[1]); }
+      var real = SP[x[0]];
+      SP[x[0]] = function(k, v){ var mine = this === LS, o = mine ? lsOld(k) : 0, r = real.apply(this, arguments); if(mine && x[1](o, v)) wrote(k); return r; };
     });
     window.addEventListener('cloudKeyChanged', function(e){ lsGen++; lsKey = (e.detail && e.detail.key) || 'cloud'; });
   } catch(e){}
