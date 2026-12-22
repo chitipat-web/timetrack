@@ -512,7 +512,9 @@ body.dark .nav{
   pointer-events:none;
   z-index:0;
 }
-.nav-btn.active > * { position:relative; z-index:1; }
+/* v479: names its children (icon, badge) instead of "> *": with a bare * the browser restyles everything inside any
+   element that gains or loses .active — a page change did that to both whole pages. */
+.nav-btn.active > :where(svg, span) { position:relative; z-index:1; }
 
 .page{
   display:none;
@@ -10848,7 +10850,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v478';
+const APP_VERSION = 'v479';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -23294,6 +23296,12 @@ html.vt-ok .page.active, html.vt-ok .page.glitch-active, html.vt-ok .page.slide-
 html.vt-ok .page.active{ view-transition-name:rudy-page; }
 html.vt-ok .page.active > .page-header .page-title{ view-transition-name:rudy-title; }
 html.vt-ok .page.active > .page-header .ph3d{ view-transition-name:rudy-ph3d; }
+/* v479: no live blur inside a page. The name above makes the page its own backdrop, so a card's blur never reached
+   the sky behind it: nothing to see (iPhone screenshot and pixel comparison), yet the phone worked it out again on
+   every frame. Only while a page was swiped in, before it had the name, did its cards really blur — and they jumped
+   to clear as it landed. Kept, because what they blur is in the page itself: Team's sticky filter bar (the rows scroll
+   behind it) and, in the Liquid Glass look, the check-in slider's track (it tints the clock card under it). */
+html.vt-ok #app-shell .page *:not(#team-subtabs, #slide-action), html.vt-ok body:not(.lg) #app-shell .page #slide-action{ -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
 ::view-transition-old(root), ::view-transition-new(root){ animation:none; }
 ::view-transition-old(rudy-page){ animation:vtOut .24s cubic-bezier(.4,0,.2,1) both; transform-origin:50% var(--vt-oy); }
 /* v416: where the old page's picture shrinks toward (set per tap, see clipOld). Registered as not inherited, so setting it
@@ -25476,15 +25484,17 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
 <style id="swipe-v384">
 /* v384: while a swipe hands over to the next tab, the page it leaves stays on screen (fixed where it
    was) and slides out beside the incoming one; the auto layout's centring is kept until it is gone.
-   v385: the same for the next tab's page while the finger drags it in (sw-peek). */
-#app-shell .page.sw-out, #app-shell .page.sw-peek{ display:block !important; pointer-events:none !important; }
+   v385: the same for the next tab's page while the finger drags it in (sw-peek).
+   v479: neither can be touched; that is done by a listener (see shut), not by pointer-events here: it is inherited,
+   so taking it off as the finger let go restyled every element of both pages (~1,000) just before the slide. */
+#app-shell .page.sw-out, #app-shell .page.sw-peek{ display:block !important; }
 #app-shell .page.sw-out.sw-flex, #app-shell .page.sw-peek.sw-flex{ display:flex !important; flex-direction:column !important; justify-content:center !important; min-height:var(--sw-mh) !important; }
 /* v407: Home / History beside the active tab are kept built and laid out off screen (sw-warm), hidden — not drawn,
    not touchable, out of the page flow (pinned fixed) — so a swipe toward them only has to slide them in.
    v409: hidden with opacity, not visibility. visibility is inherited, so showing the copy restyled every
    element in it (5–22 ms on Home at 4× slower CPU) right as the finger started moving; opacity is not
    inherited, so only the page box changes (under 1 ms). Still 1.5 screens off to the side, so nothing is drawn. */
-#app-shell .page.sw-warm{ display:block !important; opacity:0 !important; pointer-events:none !important; }
+#app-shell .page.sw-warm{ display:block !important; opacity:0 !important; }
 #app-shell .page.sw-warm.sw-flex{ display:flex !important; flex-direction:column !important; justify-content:center !important; min-height:var(--sw-mh) !important; }
 </style>
 <script>
@@ -25557,7 +25567,8 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     } catch(e){ return 'x' + Math.random(); }
   }
   function warmable(){ return !reduce && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function'; }
-  function unwarm(id){ var el = document.getElementById('page-' + id); delete warmed[id]; if(el && el.classList.contains('sw-warm')) unpin(el, 'sw-warm'); }
+  function rests(m, el){ try { if(window.rudyRest && rudyRest[m]) rudyRest[m](el); } catch(e){} }   // v479: decorative animations (see v478)
+  function unwarm(id){ var el = document.getElementById('page-' + id); delete warmed[id]; if(el && el.classList.contains('sw-warm')){ unpin(el, 'sw-warm'); rests('show', el); } }
   function warmPage(id, side){
     var el = document.getElementById('page-' + id), act = document.querySelector('#app-shell .page.active');
     if(!el || !act || el === act || el.classList.contains('sw-peek') || el.classList.contains('sw-out')) return;
@@ -25566,6 +25577,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     el.classList.add('sw-warm');
     window.__rudyPerfKind = 'warm'; try { _renderPageContent(id); } catch(e){} window.__rudyPerfKind = '';   // (v415: named for the timing)
     centre(el);                                                          // lays it out now, while idle
+    rests('hide', el);
     warmed[id] = { sig:sig(id), side:side };
   }
   function warmSoon(ms){ clearTimeout(warmT); warmT = setTimeout(warmNow, ms || 600); }
@@ -25590,7 +25602,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     s.peek = null; s.peekId = ''; s.peekFit = 0;
     if(WARM[id] && warmable() && !el.classList.contains('active')){   // v407: keep it built, back off screen
       el.classList.add('sw-warm'); el.classList.remove('sw-peek'); el.style.willChange = ''; el.style.transform = tf(side * (window.innerWidth || 390) * 1.5);
-      warmed[id] = { sig:sig(id), side:side };
+      warmed[id] = { sig:sig(id), side:side }; rests('hide', el);
     } else unpin(el, 'sw-peek');
   }
   // v411: a page built ahead ran its opening animations while hidden, so a swipe showed it already settled. When a
@@ -25649,7 +25661,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   }
   function growSoon(){   // after the landing slide has started, as the stats page schedules its own charts
     if(!GROW.length) return;
-    var done = false, go = function(){ if(done) return; done = true; growCharts(); };
+    var done = false, go = function(){ if(done) return; if(busy){ setTimeout(go, 50); return; } done = true; growCharts(); };   // v479: not while the page still slides
     requestAnimationFrame(function(){ setTimeout(go, 0); }); setTimeout(go, 400);
   }
   // v412: a tap on a tab (the v346 transition) on a page kept built ahead. Home and Numbers, costly to build, are used as
@@ -25678,7 +25690,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var w = warmed[id], was = el.classList.contains('sw-warm'), ready = !!(w && was && w.sig === sig(id));   // v407: built ahead and still current
     delete warmed[id];
     pin(el, s.left0, s.top0, s.w0); el.style.transform = tf(s.x + side * s.W); el.style.willChange = 'transform';
-    el.classList.add('sw-peek'); el.classList.remove('sw-warm');
+    el.classList.add('sw-peek'); el.classList.remove('sw-warm'); rests('show', el);
     if(!ready){ try { _renderPageContent(id); } catch(e){} if(was) replayCss(el); }
     else replayIn(el);                                                   // v411
     s.peek = el; s.peekId = id; s.peekFit = centre(el);
@@ -25694,9 +25706,17 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     try { if(typeof haptic === 'function') haptic('light'); } catch(e){}
     return true;
   }
+  function letGo(){ if(st){ peekHide(st); if(st.lock){ clear(st.pg); glide('settle'); } } st = null; }   // a second finger mid-drag: let go of it all
+  // v479: a page sliding in or out does not take touches (a tap there must not press a button or move the check-in slider);
+  // a press the app makes itself (el.click(), not trusted) goes through, as it always did
+  function shut(e){
+    var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, .sw-peek, .sw-warm')) return;
+    if(e.type === 'touchstart') letGo();
+    e.stopPropagation(); if(e.type === 'click') e.preventDefault();
+  }
+  ['touchstart', 'pointerdown', 'mousedown', 'click'].forEach(function(n){ document.addEventListener(n, shut, { capture:true, passive:n !== 'click' }); });
   document.addEventListener('touchstart', function(e){
-    if(st){ peekHide(st); if(st.lock){ clear(st.pg); glide('settle'); } }   // a second finger mid-drag: let go of it all
-    st = null;
+    letGo();
     if(busy || e.touches.length !== 1) return;
     var shell = document.getElementById('app-shell'); if(!shell || !shell.offsetWidth) return;
     var pg = document.querySelector('#app-shell .page.active'); if(!pg || !pg.contains(e.target)) return;
@@ -25718,6 +25738,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
         st.lock = 'h'; st.list = list; st.i = i; st.W = window.innerWidth || 390; st.pg.style.willChange = 'transform';
         st.left0 = r.left; st.top0 = r.top + (document.body.scrollTop || 0); st.w0 = r.width;   // where a page opened at the top sits
         st.canPeek = !reduce && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function';
+        if(window.rudyBusy) rudyBusy(300); rests('still');
         if(window.rudyPerfMark) rudyPerfMark('swipe');                   // v406: on-phone timing (Settings → สถานะระบบ), before the page beside the finger is built
       } else { st = null; return; }                                      // vertical: leave it to the page
     }
@@ -25867,7 +25888,25 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     document.addEventListener('visibilitychange', function(){ if(!document.hidden) wake(); });
     // again every 5 s: a part drawn meanwhile (a new minute, new data) brings its own animations
     setInterval(function(){ if(!document.hidden && performance.now() - last > REST_MS) rest(); }, 5000);
-    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; } };
+    // v479: while a page is swiped the same animations stop where they are, and go on from there once nothing slides any
+    // more (__rudyBusyUntil); each one had the page restyled and drawn again on every frame of the swipe.
+    var stopped = [], st = 0;
+    function endless(a){ try { return DECOR.test(a.animationName || '') && a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations === Infinity; } catch(e){ return false; } }
+    function halt(a){ if(!endless(a)) return false; a.pause(); return true; }
+    function resume(a){ try { if(a.playState === 'paused' && a.effect && a.effect.target && a.effect.target.isConnected) a.play(); } catch(e){} }
+    function still(){ if(!stopped.length) stopped = document.getAnimations().filter(halt); if(!st) st = setTimeout(over, 120); }
+    function over(){
+      st = 0;
+      var left = (window.__rudyBusyUntil || 0) - performance.now();
+      if(left > 0){ st = setTimeout(over, left + 20); return; }
+      var h = stopped; stopped = []; h.forEach(function(a){ var t = a.effect && a.effect.target, p = t && t.closest && t.closest('.sw-warm'); if(p) hid(p).push(a); else resume(a); });
+    }
+    // a page kept built off screen (sw-warm) is not seen: its decorations wait until it is shown
+    var HID = new WeakMap();
+    function hid(pg){ var l = HID.get(pg); if(!l) HID.set(pg, l = []); return l; }
+    function hide(pg){ if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(halt(a)) hid(pg).push(a); }); }
+    function show(pg){ var l = HID.get(pg); if(!l) return; HID.delete(pg); if(st) stopped = stopped.concat(l); else l.forEach(resume); }
+    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, show:show, stopped:function(){ return stopped.length; } };
   } catch(e){ console.warn('[v478] rest', e); }
 })();
 // v386: the active-tab indicator glides to the new tab (tap, swipe, AI) with a slight spring, and
