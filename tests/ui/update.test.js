@@ -15,7 +15,7 @@
 // screen), which B also exercises. The takeover itself is required only in Chromium.
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const { ok, section, finish, crash, launch, watchErrors, guardNetwork, INDEX, LOOK, BROWSER } = require('../lib/harness');
+const { ok, section, finish, crash, launch, watchErrors, guardNetwork, INDEX, LOOK, BROWSER, BLOCK } = require('../lib/harness');
 
 const SRC = path.dirname(INDEX), SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'rudy-update-'));
 // Serve the same sky image and precached sounds as the PWA, including on a slow reopen.
@@ -68,9 +68,9 @@ let b;
   await guardNetwork(ctx);
   await ctx.addInitScript(s => { Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, v)); }, LOOK);
   const open = async () => {   // a tab that records the version running at each page load
-    const p = await ctx.newPage(), errors = watchErrors(p), loads = [];
+    const p = await ctx.newPage(), errors = watchErrors(p), loads = [], dropped = []; p.on('requestfailed', q => { if (/context closed/.test((q.failure() || {}).errorText || '')) dropped.push(q.url()); });
     p.on('load', () => { loads.push(p.evaluate(() => typeof APP_VERSION !== 'undefined' ? APP_VERSION : '?').catch(() => '?')); });
-    return { p, errors, versions: () => Promise.all(loads) };
+    return { p, errors, dropped, versions: () => Promise.all(loads) };
   };
 
   section(`first visit (${V0}): the service worker installs`);
@@ -120,7 +120,12 @@ let b;
       'the updated PWA shows the team sky on a device with an old iPhone preference');
   }
 
-  ok(!s.errors.length, 'no page errors ' + JSON.stringify(s.errors.slice(0, 3)));
+  // When the new worker takes over, WebKit drops what the old one was still passing on and reports it as two page errors
+  // (about 1 run in 10 on a busy machine; on v479 as well). Left out only when every request dropped so was to a service
+  // the tests block anyway — Firebase's own retry, seen in the failed requests; a file of the app still counts.
+  const blockedOnly = s.dropped.length > 0 && s.dropped.every(u => BLOCK.test(u));
+  const errs = s.errors.filter(m => !(blockedOnly && /^(Service Worker context closed|Cannot load \S*\.)$/.test(m)));
+  ok(!errs.length, 'no page errors ' + JSON.stringify([errs.slice(0, 3), s.dropped.map(u => u.slice(0, 60))]));
   await ctx.close();  // stop drawing the first device's sky before timing a separate profile
 
   section('C: a weak signal — the page takes 12 s to come');

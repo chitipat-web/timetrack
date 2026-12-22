@@ -49,6 +49,8 @@ function records() {
         const over = document.documentElement.scrollWidth > W + 1 || document.body.scrollWidth > W + 1;
         const wide = [...(page || document.body).querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 2 && getComputedStyle(e).position !== 'fixed'; })
           .slice(0, 2).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className && e.className.baseVal === undefined ? e.className : '').split(' ')[0]);
+        if (over && !wide.length) wide.push(...[...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 2 && !e.closest('.sw-warm'); }).slice(0, 6)   // not in the page: name it wherever it is
+          .map(e => `${e.id ? '#' + e.id : e.tagName.toLowerCase() + '.' + (e.getAttribute('class') || '')} ${getComputedStyle(e).position} to ${Math.round(e.getBoundingClientRect().right)} in ${(e.closest('.page') || document.body).id || 'body'}`), `html ${document.documentElement.scrollWidth} body ${document.body.scrollWidth} of ${W}`);
         const txt = page ? page.innerText : '';
         const junk = [...txt.matchAll(/.{0,25}(\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]|Invalid Date).{0,15}/g)].slice(0, 2).map(m => m[0].replace(/\s+/g, ' '));
         return { id: page && page.id, over, wide, junk };

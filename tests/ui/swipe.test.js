@@ -83,7 +83,7 @@ let b;
 
   section('swiping back');
   await p.waitForFunction(() => document.querySelector('#page-home.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(300);
-  ok(!(await decor(p, '#page-home')).length, 'home, kept ready off screen, does not animate');
+  const hm = await decor(p, '#page-home'); ok(!hm.length, 'home, kept ready off screen, does not animate ' + JSON.stringify(hm));
   await drag(p, 60, 290); await finger(p, 'touchend', 290); await p.waitForFunction(() => !document.querySelector('.sw-out, .sw-peek')); await p.waitForTimeout(900);
   const back = await decor(p, '.page.active');
   ok(await active(p) === 'home' && back.length >= 3, `home is back and its decorations move again (${back.length})`);
@@ -146,12 +146,14 @@ let b;
 
   const built = async (id, change) => {              // is the ready copy of a page built again after a change made elsewhere?
     await tap('home'); await still(); await p.waitForFunction(x => document.querySelector(`#page-${x}.sw-warm`), id, { timeout: 15000 }); await p.waitForTimeout(1200);
-    await p.evaluate(c => { window.__built.length = 0; (0, eval)(c); }, change); await tap(id); const r = await p.evaluate(() => window.__built.slice()); await still(); await p.waitForTimeout(200); return r.includes(id);
+    await p.evaluate(c => { window.__built.length = 0; (0, eval)(c); }, change); await tap(id); const r = await p.evaluate(() => window.__built.slice()); await still(); await p.waitForTimeout(700);
+    why = await p.evaluate(() => { const e = rudyPerfLog()[0]; return `${e.from} → ${e.to}, ready ${e.ready} ${e.why}`; }); return r.includes(id);
   };
-  ok(!await built('stats', '0'), 'nothing changed: used as it is');
-  ok(await built('stats', "localStorage.setItem('tt_goal_a1', '" + '{"h":123}' + "')"), 'a value kept on the phone changed (a goal): built again');
-  ok(await built('stats', "localStorage.removeItem('tt_goal_a1')"), 'and when it is taken away');
-  ok(!await built('stats', "document.body.classList.toggle('ckg-not-ready'); localStorage.setItem('tt_perf_log', '[]'); localStorage.setItem('firebase:host:x', String(Math.random()))"), 'the check-in button getting ready, the timing log, Firebase notes: no reason to');
+  let why = '';
+  ok(!await built('stats', '0'), 'nothing changed: used as it is' + ' (' + why + ')');
+  ok(await built('stats', "localStorage.setItem('tt_goal_a1', '" + '{"h":123}' + "')"), 'a value kept on the phone changed (a goal): built again' + ' (' + why + ')');
+  ok(await built('stats', "localStorage.removeItem('tt_goal_a1')"), 'and when it is taken away' + ' (' + why + ')');
+  ok(!await built('stats', "document.body.classList.toggle('ckg-not-ready'); localStorage.setItem('tt_perf_log', '[]'); localStorage.setItem('firebase:host:x', String(Math.random()))"), 'the check-in button getting ready, the timing log, Firebase notes: no reason to' + ' (' + why + ')');
   await p.evaluate(() => { document.body.classList.remove('ckg-not-ready'); localStorage.removeItem('firebase:host:x'); });
   ok(await p.evaluate(() => Storage.prototype.getItem.call(localStorage, 'removeItem') === null), 'Safari: no function left behind as a stored value by this');
 

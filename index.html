@@ -25523,6 +25523,9 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
    v385: the same for the next tab's page while the finger drags it in (sw-peek).
    v479: neither can be touched; that is done by a listener (see shut), not by pointer-events here: it is inherited,
    so taking it off as the finger let go restyled every element of both pages (~1,000) just before the slide. */
+/* v480: a page sliding in reaches past the screen's edge for a moment; the browser took that for a wider page, and on a
+   slow machine did not take it back (427 of 375). Cut off here (clip: no scroll box, sticky bars and heights untouched). */
+#app-shell{ overflow-x:clip; }
 #app-shell .page.sw-out, #app-shell .page.sw-peek{ display:block !important; }
 #app-shell .page.sw-out.sw-flex, #app-shell .page.sw-peek.sw-flex{ display:flex !important; flex-direction:column !important; justify-content:center !important; min-height:var(--sw-mh) !important; }
 /* v407: Home / History beside the active tab are kept built and laid out off screen (sw-warm), hidden — not drawn,
@@ -25588,8 +25591,8 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // open-time log (written once per open).
   // v480: Safari keeps no function put on localStorage itself (it stores its text as an item named "setItem"), so on the
   // iPhone nothing was ever counted here and a copy could show an old goal, holiday or note. There the prototype is
-  // wrapped instead. Not counted: what no page shows, or what is part of the key anyway (records, team, the user).
-  var lsGen = 0, lsKey = '', UNSEEN = /^(tt_perf_log|tt_boot_log|tt_rec|tt_emp|tt_user_.*|tt_session|tt_late_notified_.*|rudy_ico3d|rudy_fab_.*|rudy_ai.*|firebase:.*|__sak|[gs]etItem|removeItem|\d+)$/;
+  // wrapped instead. Not counted: what no page shows (such as "told once today" marks), or what is part of the key anyway (records, team, the user).
+  var lsGen = 0, lsKey = '', UNSEEN = /^(tt_perf_log|tt_boot_log|tt_rec|tt_emp|tt_user_.*|tt_session|tt_(late_notified|early_reminded|co_reminded|smart_remind|monthly|anom|coin)_.*|rudy_ico3d|rudy_fab_.*|rudy_ai.*|firebase:.*|__sak|[gs]etItem|removeItem|\d+)$/;
   function wrote(k){ k = String(k); if(!UNSEEN.test(k)){ lsGen++; lsKey = k; } }
   try {
     var LS = window.localStorage, SP = Storage.prototype, lsOld = function(k){ try { return SP.getItem.call(LS, k); } catch(e){ return undefined; } };
@@ -25663,6 +25666,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
       return false;
     });
     if(todo.length){ warmPage(todo[0][0], todo[0][1]); if(todo.length > 1) warmSoon(150); }   // one page per task
+    else want.forEach(function(x){ rests('hide', document.getElementById('page-' + x[0])); });   // v480: what a hidden page drew anew meanwhile rests too
   }
   // v480: the page just left is as it was built or shown (the app keeps the page on screen up to date), so it goes straight
   // back to the ready ones — unless what it shows has changed since, or something on it was pressed or typed into.
@@ -25674,7 +25678,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     if(k && WARM[k.id] && warmable() && !pg.classList.contains('active')){
       pin(pg, at.left, at.top, at.width); pg.style.willChange = ''; away(pg, -heading);
       pg.classList.add('sw-warm'); pg.classList.remove('sw-out'); warmed[k.id] = { sig:k.sig, side:-heading };
-      return;
+      rests('tuck', pg); return;
     }
     pg.classList.remove('sw-out', 'sw-flex'); pg.style.removeProperty('--sw-mh');
     FIX.forEach(function(n){ pg.style[n] = saved[n] || ''; }); clear(pg);
@@ -26039,15 +26043,17 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     function over(){
       st = 0;
       var left = (window.__rudyBusyUntil || 0) - performance.now();
-      if(left > 0){ st = setTimeout(over, left + 20); return; }
+      // v480: on a slow phone the time can be up while a page still slides out; it would go on moving once hidden
+      if(left > 0 || document.querySelector('.sw-out, .sw-peek')){ st = setTimeout(over, Math.max(left, 60) + 20); return; }
       var h = stopped; stopped = []; h.forEach(function(a){ var t = a.effect && a.effect.target, p = t && t.closest && t.closest('.sw-warm'); if(p) hid(p).push(a); else resume(a); });
     }
     // a page kept built off screen (sw-warm) is not seen: its decorations wait until it is shown
     var HID = new WeakMap();
     function hid(pg){ var l = HID.get(pg); if(!l) HID.set(pg, l = []); return l; }
     function hide(pg){ if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(halt(a)) hid(pg).push(a); }); }
+    function tuck(pg){ if(!st) hide(pg); }                 // just hidden: while a rest is on, over() keeps its animations stopped
     function show(pg){ var l = HID.get(pg); if(!l) return; HID.delete(pg); if(st) stopped = stopped.concat(l); else l.forEach(resume); }
-    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, show:show, stopped:function(){ return stopped.length; } };
+    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; } };
   } catch(e){ console.warn('[v478] rest', e); }
 })();
 // v386: the active-tab indicator glides to the new tab (tap, swipe, AI) with a slight spring, and
