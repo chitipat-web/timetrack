@@ -123,7 +123,7 @@ let b;
   section('a tap moves the pages themselves');
   await p.evaluate(() => { window.__vt = 0; const v = document.startViewTransition; if (v) document.startViewTransition = function () { window.__vt++; return v.apply(this, arguments); }; window.__built = []; const b = window._renderPageContent; window._renderPageContent = function (id) { window.__built.push(id); return b.apply(this, arguments); }; localStorage.removeItem('tt_perf_log'); });
   await tap('team');
-  const mv = await p.evaluate(() => ({ out: document.getElementById('page-home').classList.contains('sw-go'), lit: document.querySelector('.nav-btn.active').dataset.page, run: document.getElementById('page-team').getAnimations().length, vt: window.__vt, built: window.__built.slice(), act: document.querySelector('.page.active').id }));
+  const mv = await p.evaluate(() => ({ out: document.getElementById('page-home').hasAttribute('data-sw-go'), lit: document.querySelector('.nav-btn.active').dataset.page, run: document.getElementById('page-team').getAnimations().length, vt: window.__vt, built: window.__built.slice(), act: document.querySelector('.page.active').id }));
   ok(mv.act === 'page-home' && mv.lit === 'team' && mv.out && mv.run && !mv.vt && !mv.built.length, 'home slides out, ทีม comes in as it was kept, no picture of the pages is taken ' + JSON.stringify(mv));
   await still(); ok(await active(p) === 'team', 'once they stand, ทีม is the page'); await p.waitForTimeout(300);
   ok(await tidyPage() === '', 'nothing of the slide is left on the pages ' + JSON.stringify(await tidyPage()));
@@ -208,6 +208,19 @@ let b;
   const held = await p.evaluate(() => rudyPerfLog()[0]);
   ok(held.from === 'more' && held.to === 'team' && held.end > held.rel && held.rel > 900, 'a finger that rests halfway: still one line, up to where the page lands ' + JSON.stringify([held.from, held.to, held.rel, held.end]));
 
+  section('nothing else is worked out while a page slides');
+  await tap('home'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('history'), null, { timeout: 20000 }); await p.waitForTimeout(800);
+  const busy = await p.evaluate(async () => {        // the parts of the app that measure pages (auto layout, title bar) and the size of the circle on the tab bar
+    const out = { read: 0, size: [] }, G = document.getElementById('ng-glider'), d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight'), g = Element.prototype.getBoundingClientRect; let on = true;
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { if (on && this.classList.contains('page')) out.read++; return d.get.call(this); } });
+    Element.prototype.getBoundingClientRect = function () { if (on && this.closest && this.closest('.page-title, .ha-greet-name')) out.read++; return g.call(this); };
+    const mo = new MutationObserver(() => out.size.push(G.style.width + ' ' + G.style.height)); out.size.push(G.style.width + ' ' + G.style.height); mo.observe(G, { attributes: true, attributeFilter: ['style'] });
+    const t0 = performance.now(); rudySwipeTry.down(300, 300); await new Promise(ok => (function step() { const k = Math.min(1, (performance.now() - t0) / 500); rudySwipeTry.move(300 - 200 * k, 300); k < 1 ? requestAnimationFrame(step) : ok(); })()); out.drag = out.read; rudySwipeTry.up();
+    while (rudySwipeTry.moving()) await new Promise(r => setTimeout(r, 4)); on = false; mo.disconnect(); Object.defineProperty(Element.prototype, 'scrollHeight', d); Element.prototype.getBoundingClientRect = g; out.size = [...new Set(out.size)]; return out; });
+  ok(busy.read <= 1, 'no page is measured during a swipe of 0.5 s and its slide (once at most, by the page that is made ready) ' + JSON.stringify(busy));
+  ok(busy.size.length === 1, 'the circle on the tab bar keeps its size and only moves');
+  await still(); await p.waitForTimeout(700); ok(await p.evaluate(() => { const a = document.querySelector('.nav-btn.active').getBoundingClientRect(), c = document.getElementById('ng-glider').getBoundingClientRect(); return Math.abs(a.left - c.left) < 2 && Math.abs(a.width - c.width) < 2; }), 'and lies on the tab');
+
   section('nothing is painted again to start a swipe');
   await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home') && rudySwipeTry.ready('stats'), null, { timeout: 20000 }); await p.waitForTimeout(600);
   const css = await p.evaluate(() => { const g = e => getComputedStyle(e), h = document.getElementById('page-home'), a = document.querySelector('.page.active'); return { on: [g(a).transform !== 'none', g(a).willChange], warm: [g(h).opacity, g(h).willChange], parts: [...h.querySelectorAll('#slide-fill, #slide-thumb, .place-ic svg')].map(e => g(e).willChange) }; });
@@ -239,7 +252,7 @@ let b;
   await p.waitForTimeout(700); const s0 = await state(), m0 = await moves(); await p.evaluate(() => onSmoothTest(true));
   await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 60000 }); await still(); await p.waitForTimeout(1200);
   const t2 = await p.evaluate(() => document.getElementById('fps2-out').innerText), m1 = await moves();
-  ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /แบบเดิม ×2/.test(t2) && /แบบใหม่ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
+  ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /แบบใหม่ช้าที่/.test(t2) && /แบบเดิม ×2/.test(t2) && /แบบใหม่ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
   ok(await state() === s0 && m0.every(x => m1.includes(x)) && !(await twice()).length, 'afterwards the app is as it was, on ตั้งค่า, and the timing log has none of its swipes ' + JSON.stringify([m0, m1]));
   ok(!(await decor(p, '.page:not(.active)')).length, 'and nothing moves on the pages that are not seen ' + JSON.stringify(await decor(p, '.page:not(.active)')));
   await p.evaluate(() => onSmoothTest(true)); await p.waitForTimeout(1500); await p.mouse.click(200, 400); await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 20000 }); await p.waitForTimeout(900);

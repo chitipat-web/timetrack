@@ -10917,7 +10917,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v483';
+const APP_VERSION = 'v484';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -13328,8 +13328,9 @@ if('serviceWorker' in navigator) {
     // (Firebase records, photos, etc.) that arrive after first paint.
     // ═══════════════════════════════════════════════════════════════
     (function(){
-      let raf = 0;
+      let raf = 0, adjT = 0;
       function adjust(){
+        if (performance.now() < (window.__rudyBusyUntil || 0)){ clearTimeout(adjT); adjT = setTimeout(adjust, 120); return; }   // v484: not while a page moves; it measures every page anew
         if (raf) return;
         raf = requestAnimationFrame(function(){
           raf = 0;
@@ -24086,7 +24087,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       // v483: by when each frame ended: the start of the drag, the rest of it, the slide, and once the page stands (a late
       // frame there cannot be seen: nothing moves any more), which used to be counted with the slide
       var part = function(a, b){ return f.g.filter(function(x, i){ return f.t[i] > a && f.t[i] <= b; }); }, m = function(l){ return Math.max.apply(null, l.concat(0)); }, mv = part(t0, t2);
-      return { first:m(part(t0, t0 + 120)), drag:m(part(t0 + 120, t1)), slide:m(part(t1, t2)), end:m(part(t2, 1e12)), late:late(mv), of:mv.length };
+      return { to:to, at:f.t.filter(function(x, i){ return f.g[i] > 25 && x > t0 && x <= t2; }).map(function(x){ return Math.round(x - t0); }), first:m(part(t0, t0 + 120)), drag:m(part(t0 + 120, t1)), slide:m(part(t1, t2)), end:m(part(t2, 1e12)), late:late(mv), of:mv.length };
     }
     async function swipes(){
       showPage('home', document.querySelector('.nav-btn[data-page=home]')); await until(function(){ return !T.moving(); }, 2000);
@@ -24103,7 +24104,8 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       h += '<table>' + row(['อยู่นิ่ง ๆ', 'fps', 'ช้า', 'ค้าง']) + steps.map(function(x){ return row([x.n, x.fps.toFixed(0), x.late + '/' + x.of, Math.round(x.hold) + 'ms']); }).join('') + '</table>';
       if(steps.length === STEPS.length) h += '<div>ระยะเฟรม ปกติ: ' + hist(steps[0].g) + '<br>จอเปล่า: ' + hist(steps[steps.length - 1].g) + '</div>';
-      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (ช้าสุด ms)', 'เริ่ม', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'first'), avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>';
+      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (ช้าสุด ms)', 'เริ่ม', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'first'), avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>' +
+        '<div>แบบใหม่ช้าที่ (ms จากเริ่มปัด ปล่อยนิ้วที่ 300) ' + ['history', 'home'].map(function(id){ var a = []; ways.now.forEach(function(x){ if(x.to === id) a = a.concat(x.at); }); return (id === 'home' ? '→หน้าหลัก: ' : '→ย้อนหลัง: ') + (a.sort(function(p, q){ return p - q; }).join(' ') || '–'); }).join(' · ') + '</div>';   // v484
       return h;
     }
     var err = '';
@@ -25985,7 +25987,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   // v479: a page sliding in or out does not take touches (a tap there must not press a button or move the check-in slider);
   // a press the app makes itself (el.click(), not trusted) goes through, as it always did
   function shut(e){
-    var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, .sw-go, .sw-peek, .sw-warm')) return;
+    var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, [data-sw-go], .sw-peek, .sw-warm')) return;
     if(cut && t.closest('.sw-peek')){ land(); if(t.closest('.page.active')) return; }   // v482: it slides in to stay: it stands at once and takes the touch itself
     if(e.type === 'touchstart'){                                                     // v482: also on the hair of a parked page at the screen's edge
       letGo(); land();
@@ -26120,7 +26122,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   // new page again before the slide could start: 35-48 ms at that moment on the owner's phone, with 6-12 ms of code.
   function late(pg, np, id, btn, o){
     var was = document.querySelector('#main-nav .nav-btn.active');
-    pg.classList.add('sw-go');
+    pg.setAttribute('data-sw-go', '');                                  // v484: not a class: a dozen parts of the app look up when a page's class changes
     try { tabs().forEach(function(b){ b.classList.toggle('active', b === btn); }); } catch(e){}   // the tab lights up at once
     var a = pg.animate(o.out, { duration:o.od, easing:o.eo, fill:'forwards' }), b = np.animate(o.inn, { duration:o.dur, easing:o.ei, fill:'forwards' }), done = false, t0 = performance.now();
     pg.style.transform = np.style.transform = '';                        // (the animations hold them where they end)
@@ -26129,7 +26131,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       if(done) return; done = true; stoodAt = performance.now();
       var saved = {}; FIX.forEach(function(k){ saved[k] = pg.style[k]; });
       if(pg.style.display === 'flex'){ pg.style.setProperty('--sw-mh', pg.style.minHeight || '0px'); pg.classList.add('sw-flex'); }
-      pg.classList.add('sw-out'); pg.classList.remove('sw-go');
+      pg.classList.add('sw-out'); pg.removeAttribute('data-sw-go');
       var ok = o.go(sig(id) === o.sig);                                   // data that came in during the slide: built again
       unpin(np, 'sw-peek'); np.style.zIndex = np.style.transformOrigin = pg.style.transformOrigin = '';
       if(ok){
@@ -26203,7 +26205,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       cut = tidy; i.onfinish = tidy; setTimeout(tidy, IN + 400);
       return true;
     } catch(e){
-      console.warn('[tap slide]', e); busy = false; cut = null; pg.classList.remove('sw-go'); if(np.classList.contains('sw-peek')) unpin(np, 'sw-peek');
+      console.warn('[tap slide]', e); busy = false; cut = null; pg.removeAttribute('data-sw-go'); if(np.classList.contains('sw-peek')) unpin(np, 'sw-peek');
       putBack(pg, null, null, saved || {}); return went;                                                         // the change itself was made (or was not: then the old way)
     }
   };
@@ -26365,7 +26367,10 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     }
     function put(g, anim){
       G.style.transition = anim && !reduce ? 'transform ' + DUR + 'ms ' + SPRING + ', width ' + DUR + 'ms ' + SPRING : 'none';
-      G.style.height = g.h + 'px'; G.style.width = g.w + 'px';
+      // v484: the tabs are equally wide, but measured in whole pixels one is 64 and the next 65: that pixel had the circle laid
+      // out and painted again on every frame of a swipe. A size is written only when it really is another one.
+      if(Math.abs((parseFloat(G.style.height) || 0) - g.h) >= 1.5) G.style.height = g.h + 'px';
+      if(Math.abs((parseFloat(G.style.width) || 0) - g.w) >= 1.5) G.style.width = g.w + 'px';
       G.style.transform = 'translate3d(' + g.x + 'px,' + g.y + 'px,0)';
     }
     function place(anim, to){
@@ -27143,7 +27148,7 @@ body.dark #late-stack > div{ background:rgba(44,44,54,.62) !important; border-co
     function check(){ raf = 0; set(scroller().scrollTop > thr); }
     document.addEventListener('scroll', function(){ if(!raf) raf = requestAnimationFrame(check); }, { passive:true, capture:true });
     bar.addEventListener('click', function(){ try { scroller().scrollTo({ top:0, behavior:'smooth' }); } catch(e){ scroller().scrollTop = 0; } });
-    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(measure, 60); }
+    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(function(){ if(performance.now() < (window.__rudyBusyUntil || 0)) later(); else measure(); }, 60); }   // v484: not while a page moves
     var mo = new MutationObserver(function(list){ for(var i = 0; i < list.length; i++){ if(list[i].target.classList && list[i].target.classList.contains('active')){ set(false); later(); return; } } });
     Array.prototype.forEach.call(document.querySelectorAll('#app-shell .page'), function(p){ mo.observe(p, { attributes:true, attributeFilter:['class'] }); });
     window.addEventListener('resize', later);
