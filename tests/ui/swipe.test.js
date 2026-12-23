@@ -109,14 +109,14 @@ let b;
     ok(g.grow.length && !g.grow.includes(true) && !g.hidden, `ตัวเลข: ${g.grow.length} charts grow after the slide, all shown`);
   }
   const still = () => p.waitForFunction(() => !document.querySelector('.sw-out, .sw-peek'));
-  const tidyPage = () => p.evaluate(() => { const a = document.querySelector('.page.active'); return [a.style.transform, a.style.position, a.style.zIndex, a.style.top, a.style.transformOrigin].join('') + [...document.querySelectorAll('.page:not(.active)')].filter(e => { const c = getComputedStyle(e); return c.display !== 'none' && !(e.classList.contains('sw-warm') && +c.opacity <= .003); }).map(e => ' ' + e.id + ' shows'); });
+  const tidyPage = () => p.evaluate(() => { const a = document.querySelector('.page.active'); return [a.style.transform, a.style.position, a.style.zIndex, a.style.top, a.style.transformOrigin].join('') + [...document.querySelectorAll('.page:not(.active)')].filter(e => { const c = getComputedStyle(e); return c.display !== 'none' && !(e.classList.contains('sw-warm') && (e.getBoundingClientRect().left > innerWidth - 1 || e.getBoundingClientRect().right < 1)); }).map(e => ' ' + e.id + ' shows'); });
   const tap = id => p.evaluate(id => document.querySelector(`.nav-btn[data-page=${id}]`).click(), id);
 
   section('every tab is ready');
   await tap('home'); await still();
   const all = await p.waitForFunction(() => ['history', 'stats', 'team', 'more'].every(x => document.querySelector(`#page-${x}.sw-warm`)), null, { timeout: 15000 }).then(() => true, () => false);
   ok(all, 'on home all four other tabs are kept ready off screen');
-  ok(await p.evaluate(() => [...document.querySelectorAll('.sw-warm')].every(e => { const q = e.getBoundingClientRect(); return +getComputedStyle(e).opacity <= .003 && (q.left === innerWidth - 1 || q.right === 1); }) && document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth), 'one pixel of each lies at the screen\'s edge (Safari keeps it drawn), all but invisible, and the page does not scroll sideways');
+  ok(await p.evaluate(() => [...document.querySelectorAll('.sw-warm')].every(e => { const q = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && (Math.abs(q.left - innerWidth + .1) < .02 || Math.abs(q.right - .1) < .02); }) && document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth), 'a tenth of a pixel of each lies at the screen\'s edge (Safari keeps it drawn; it covers no pixel), and the page does not scroll sideways');
 
   section('a tap moves the pages themselves');
   await p.evaluate(() => { window.__vt = 0; const v = document.startViewTransition; if (v) document.startViewTransition = function () { window.__vt++; return v.apply(this, arguments); }; window.__built = []; const b = window._renderPageContent; window._renderPageContent = function (id) { window.__built.push(id); return b.apply(this, arguments); }; localStorage.removeItem('tt_perf_log'); });
@@ -156,6 +156,13 @@ let b;
     ok(await active(p) === 'history', 'a swipe that starts there works'); await tap('home'); await still(); await p.waitForTimeout(500);
   }
 
+  section('the home clock rests while nobody can read it');
+  await tap('team'); await still(); await p.waitForFunction(() => document.querySelector('#page-home.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(1200);
+  const clk = await p.evaluate(async () => { const n = []; const o = new MutationObserver(l => l.forEach(m => n.push(m.type + ' ' + (m.target.id || m.target.className || m.target.parentNode.id || m.target.parentNode.className)))); o.observe(document.getElementById('clock-hero'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['transform'] }); await new Promise(r => setTimeout(r, 2600)); o.disconnect(); return n; });
+  ok(clk.length < 6, 'kept ready beside the screen it is not written every second (at most once, when the page is made ready again for a new minute) ' + JSON.stringify(clk));
+  const wall = () => p.evaluate(() => { const n = _ilWall(), t = document.getElementById('hq-digital').textContent.replace(/\s/g, ''), s = t.split(':').reduce((a, x) => a * 60 + +x, 0), w = n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds(); return [t, Math.abs(w - s)]; });
+  await tap('home'); await still(); const w1 = await wall(); ok(w1[1] <= 1, 'as Home stands it is right ' + JSON.stringify(w1)); await p.waitForTimeout(2500); const w2 = await wall(); ok(w2[1] <= 1 && w2[0] !== w1[0], 'and goes on ' + JSON.stringify(w2));
+
   section('a page kept from before never shows old data');
   await tap('home'); await still(); await p.waitForTimeout(900); await tap('more'); await still(); await p.waitForTimeout(300);
   await p.evaluate(() => { const n = todayStr(); records = records.concat([{ id: 'new1', empId: curUser.id, date: n, checkIn: '03:21', checkOut: '', checkInTs: Date.now() - 3600000, otMin: 0, isLate: false, note: '' }]); });
@@ -194,6 +201,25 @@ let b;
   const V = await p.evaluate(() => APP_VERSION), log = await p.evaluate(() => rudyPerfLog().slice(0, 4));
   ok(log.length === 4 && log.map(e => e.from).join() === 'team,stats,history,home' && log.every(e => e.ready && e.v === V && e.end > e.rel), 'the timing log has a line for each, every page was ready ' + JSON.stringify(log.map(e => [e.from, e.to, e.ready, e.why])));
 
+  section('nothing is painted again to start a swipe');
+  await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home') && rudySwipeTry.ready('stats'), null, { timeout: 20000 }); await p.waitForTimeout(600);
+  const css = await p.evaluate(() => { const g = e => getComputedStyle(e), h = document.getElementById('page-home'), a = document.querySelector('.page.active'); return { on: [g(a).transform !== 'none', g(a).willChange], warm: [g(h).opacity, g(h).willChange], parts: [...h.querySelectorAll('#slide-fill, #slide-thumb, .place-ic svg')].map(e => g(e).willChange) }; });
+  ok(css.on[0] && css.on[1] === 'transform' && css.warm.join() === '1,transform', 'the page on screen and the ready ones have a transform all the time, none is see-through ' + JSON.stringify(css));
+  ok(css.parts.length >= 4 && css.parts.every(x => x === 'auto'), 'Home, while it waits, is one picture: no part of it asks for a layer of its own');
+  const impl = process.env.RUDY_BROWSER === 'webkit' && p._connection && p._connection.toImpl && p._connection.toImpl(p), ses = impl && (impl.delegate || impl._delegate || {})._session;
+  if (!ses) console.log('  · WebKit only: what it paints — not checked here');
+  else {                                            // its own timeline: the area painted while the finger drags the page (v482: 4-5 screens)
+    const area = [], rec = []; ses.on('Timeline.eventRecorded', e => rec.push(e.record)); await ses.send('Timeline.enable', {});
+    for (const [d, id] of [[1, 'home'], [-1, 'history'], [1, 'home']]) {
+      await p.waitForFunction(x => !rudySwipeTry.moving() && rudySwipeTry.ready(x), id, { timeout: 20000 }); await p.waitForTimeout(area.length ? 2200 : 4500); rec.length = 0;   // (this WebKit paints pages just made ready bit by bit in the background, for about 3 s)
+      await ses.send('Timeline.start', { maxCallStackDepth: 1 });
+      await p.evaluate(d => new Promise(done => { const x0 = d < 0 ? 300 : 90, t0 = performance.now(); rudySwipeTry.down(x0, 300); requestAnimationFrame(function step() { const k = Math.min(1, (performance.now() - t0) / 300); rudySwipeTry.move(x0 + d * 200 * k, 300); k < 1 ? requestAnimationFrame(step) : done(); }); }), d);
+      await ses.send('Timeline.stop', {}); let a = 0; const walk = x => { if (x.type === 'Paint') { const c = x.data.clip; a += Math.abs((c[2] - c[0]) * (c[5] - c[1])); } (x.children || []).forEach(walk); }; rec.forEach(walk); area.push(+(a / (375 * 812)).toFixed(1));
+      await p.evaluate(() => rudySwipeTry.up()); await still();
+    }
+    ok(area.slice().sort((a, b) => a - b)[1] < 1.5, 'WebKit paints next to nothing while the finger drags (screens, three swipes) ' + JSON.stringify(area));
+  }
+
   section('วัดความลื่น says what costs the frames');
   await p.evaluate(() => { showPage('settings'); }); await still(); await p.waitForTimeout(300); await p.evaluate(() => onMeasureFps());
   await p.waitForFunction(() => !document.getElementById('fps-run-btn').disabled, null, { timeout: 40000 });
@@ -208,6 +234,7 @@ let b;
   const t2 = await p.evaluate(() => document.getElementById('fps2-out').innerText), m1 = await moves();
   ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /แบบเดิม ×2/.test(t2) && /แบบใหม่ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
   ok(await state() === s0 && m0.every(x => m1.includes(x)) && !(await twice()).length, 'afterwards the app is as it was, on ตั้งค่า, and the timing log has none of its swipes ' + JSON.stringify([m0, m1]));
+  ok(!(await decor(p, '.page:not(.active)')).length, 'and nothing moves on the pages that are not seen ' + JSON.stringify(await decor(p, '.page:not(.active)')));
   await p.evaluate(() => onSmoothTest(true)); await p.waitForTimeout(1500); await p.mouse.click(200, 400); await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 20000 }); await p.waitForTimeout(900);
   ok(await state() === s0 && /แตะจอ/.test(await p.evaluate(() => document.getElementById('fps2-out').innerText)), 'a touch stops it, and everything is back');
   ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));

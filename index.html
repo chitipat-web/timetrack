@@ -4916,7 +4916,13 @@ function getMyRecords(email){return records.filter(r=>r.empId===(email||curUser.
 function startClock(){
   const days=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
   const mons=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-  function tick(){
+  // v483: not while a page moves, and not on a Home kept ready beside the screen: each second painted that part of the page
+  // again. The swipe code sets it right whenever it makes Home ready (which it does again when the minute has changed) and
+  // once Home stands (rudyClockNow): only the seconds wait, and only while it slides in.
+  function resting(){ const h=document.getElementById('page-home'); return (h && h.classList.contains('sw-warm')) || performance.now() < (window.__rudyBusyUntil||0); }
+  window.rudyClockNow = () => tick(true);
+  function tick(now){
+    if(now!==true && resting()) return;
     const n=_ilWall();   // v262: Israel time, like check-in (was the device clock)
     const cl = document.getElementById('clock-display');
     if(cl) cl.textContent=`${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
@@ -10911,7 +10917,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v482';
+const APP_VERSION = 'v483';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -20958,7 +20964,7 @@ body.corp.dark #place-switch .place-opt:not(.active){ background:rgba(255,255,25
       });
       if(h){ h.style.display = p === 'pack' ? '' : 'none';
         var pb = false; try { pb = getPayCfg().packBrk; } catch(e){}
-        h.textContent = pb ? 'หักเวลาพักให้อัตโนมัติ — ไม่ต้องสแกนออก-เข้าตอนพัก' : 'คิดเงินเหมือนวันสวน — ไม่ต้องสแกนออก-เข้าตอนพัก'; }
+        var tx = pb ? 'หักเวลาพักให้อัตโนมัติ — ไม่ต้องสแกนออก-เข้าตอนพัก' : 'คิดเงินเหมือนวันสวน — ไม่ต้องสแกนออก-เข้าตอนพัก'; if(h.textContent !== tx) h.textContent = tx;   /* v483: runs every 2.5 s */ }
       var mp = $('man-place'); if(mp && !mp.dataset.touched) mp.value = p;
     }
     window.placeRender = render;
@@ -24033,8 +24039,8 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
   // step at which the late frames go is the part that makes them. Then the same swipes run by themselves, with the way
   // up to v481 and with today's in turn. Everything is put back at the end, or when the screen is touched.
   function frames(){                              // every frame gap and the longest time the page's own thread was held
-    var o = { g:[], hold:0 }, prev = 0, on = true, pt = performance.now();
-    requestAnimationFrame(function step(now){ if(!on) return; if(prev) o.g.push(now - prev); prev = now; requestAnimationFrame(step); });
+    var o = { g:[], t:[], hold:0 }, prev = 0, on = true, pt = performance.now();   // t: when each of them ended
+    requestAnimationFrame(function step(now){ if(!on) return; if(prev){ o.g.push(now - prev); o.t.push(now); } prev = now; requestAnimationFrame(step); });
     (function ping(){ if(!on) return; var n = performance.now(); o.hold = Math.max(o.hold, n - pt - 8); pt = n; setTimeout(ping, 8); })();
     o.stop = function(){ on = false; return o; }; return o;
   }
@@ -24063,6 +24069,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       ['จอเปล่า', function(){ cls('pt-none'); }]];
     async function idle(){
       for(var i = 0; i < STEPS.length; i++){
+        if(!i && window.rudyRest) rudyRest.wake();
         pill.textContent = 'ทดสอบ ' + (i + 1) + '/' + STEPS.length + ' — อย่าแตะจอ'; STEPS[i][1](); await wait(400); go();
         var t0 = performance.now(), f = frames(); await wait(quick ? 300 : 2000); f.stop(); go();
         steps.push({ n:STEPS[i][0], fps:f.g.length * 1000 / (performance.now() - t0), late:late(f.g), of:f.g.length, hold:f.hold, g:f.g });
@@ -24071,13 +24078,15 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     async function until(fn, ms){ var t = performance.now(); while(!fn()){ go(); if(performance.now() - t > ms) return false; await wait(40); } return true; }
     async function swipe(dir, to){               // the finger: 200 px in 0.3 s, then let go
       if(!await until(function(){ return !T.moving() && T.ready(to); }, 5000)) return null;
-      await wait(500); go();
-      var x0 = dir < 0 ? 300 : 90, f = frames(), t0 = performance.now(), n1, n2;
+      await wait(500); go(); if(window.rudyRest) rudyRest.wake();          // nobody touches the app: its 20 s rest would come in the middle
+      var x0 = dir < 0 ? 300 : 90, f = frames(); await wait(120); var t0 = performance.now(), t1, t2;
       T.down(x0, 300);
       await new Promise(function(ok){ requestAnimationFrame(function step(){ var k = Math.min(1, (performance.now() - t0) / 300); T.move(x0 + dir * 200 * k, 300); if(k < 1 && !stop) requestAnimationFrame(step); else ok(); }); });
-      T.up(); n1 = f.g.length; await until(function(){ return !T.moving(); }, 1500); n2 = f.g.length; await wait(200); f.stop();
-      var m = function(a, b){ return Math.max.apply(null, f.g.slice(a, b).concat(0)); };
-      return { drag:m(0, n1), slide:m(n1, n2 + 1), end:m(n2 + 1), late:late(f.g), of:f.g.length };
+      T.up(); t1 = performance.now(); await until(function(){ return !T.moving(); }, 1500); t2 = T.stood(); await wait(250); f.stop();
+      // v483: by when each frame ended: the start of the drag, the rest of it, the slide, and once the page stands (a late
+      // frame there cannot be seen: nothing moves any more), which used to be counted with the slide
+      var part = function(a, b){ return f.g.filter(function(x, i){ return f.t[i] > a && f.t[i] <= b; }); }, m = function(l){ return Math.max.apply(null, l.concat(0)); }, mv = part(t0, t2);
+      return { first:m(part(t0, t0 + 120)), drag:m(part(t0 + 120, t1)), slide:m(part(t1, t2)), end:m(part(t2, 1e12)), late:late(mv), of:mv.length };
     }
     async function swipes(){
       showPage('home', document.querySelector('.nav-btn[data-page=home]')); await until(function(){ return !T.moving(); }, 2000);
@@ -24094,7 +24103,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       h += '<table>' + row(['อยู่นิ่ง ๆ', 'fps', 'ช้า', 'ค้าง']) + steps.map(function(x){ return row([x.n, x.fps.toFixed(0), x.late + '/' + x.of, Math.round(x.hold) + 'ms']); }).join('') + '</table>';
       if(steps.length === STEPS.length) h += '<div>ระยะเฟรม ปกติ: ' + hist(steps[0].g) + '<br>จอเปล่า: ' + hist(steps[steps.length - 1].g) + '</div>';
-      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (เฟรมช้าสุดเฉลี่ย)', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>';
+      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (ช้าสุด ms)', 'เริ่ม', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'first'), avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>';
       return h;
     }
     var err = '';
@@ -25674,10 +25683,21 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
    v409: hidden with opacity, not visibility. visibility is inherited, so showing the copy restyled every
    element in it (5–22 ms on Home at 4× slower CPU) right as the finger started moving; opacity is not
    inherited, so only the page box changes (under 1 ms). Still 1.5 screens off to the side, so nothing is drawn. */
-/* v482: parked with one pixel over the screen's edge and next to invisible, not 1.5 screens away at opacity 0: Safari throws
-   away the picture of a layer that is wholly off screen (GraphicsLayerCA: setBackingStoreAttached), so the first frame
-   of a swipe had to draw the whole page (52 ms for Home on the owner's phone). Like this it stays drawn. */
-#app-shell .page.sw-warm{ display:block !important; opacity:.003 !important; }   /* below one step of colour, four of them on top of each other too */
+/* v482: parked with a hair over the screen's edge, not 1.5 screens away: Safari throws away the picture of a layer that is
+   wholly off screen (GraphicsLayerCA: setBackingStoreAttached), so the first frame of a swipe had to draw the whole page.
+   v483: what Safari's engine paints was recorded change by change (its own timeline, each three times): opacity below 1 →
+   1 paints the whole page again (4.5 screens), and so does a page's first transform (3 screens, with every layer in it).
+   So nothing here is see-through — a tenth of a pixel over the edge covers no pixel — and every page of a swipe, the one
+   on screen too, has a transform all the time; from there on moving it paints nothing. sw-old: up to v481 (the test). */
+#app-shell .page.sw-warm{ display:block !important; transform:translate3d(-200%,0,0); }   /* (its real place is on the element; without one it is still not on the screen) */
+html.vt-ok:not(.sw-old) #app-shell .page:is(.active, .sw-warm, .sw-peek, .sw-out){ will-change:transform; }
+html.vt-ok:not(.sw-old) #app-shell .page.active{ transform:translate3d(0,0,0); }
+html.sw-old #app-shell .page.sw-warm{ opacity:.003 !important; }
+/* v483: these four parts of Home ask for a layer of their own, and every card that lies over one then gets one too: 24 layers
+   (the other pages: 1-2). Beside the screen those that are wholly off it lose their picture and were drawn again as Home
+   came in. While it waits and slides Home is one picture; its parts get their layers back once it stands. */
+html.vt-ok:not(.sw-old) #page-home:is(.sw-warm, .sw-peek) :is(#slide-fill, #slide-thumb, .place-ic svg),
+html.vt-ok:not(.sw-old) #page-home:is(.sw-warm, .sw-peek) :is(#btn-in, #btn-out)::after{ will-change:auto !important; }
 /* the test on the phone (Settings → สถานะระบบ → ทดสอบละเอียด) */
 html.pt-bars #main-nav, html.pt-bars #ios-nav, html.pt-bars #ai-fab, html.pt-bars #rb-mic, html.pt-bars #rb-bubble, html.pt-bars #ptr-indicator, html.pt-bars #late-stack,
 html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
@@ -25771,7 +25791,8 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     return (base || sigBase()) + '\u0001' + (n ? n.getHours() + ':' + n.getMinutes() : '');
   }
   function warmable(){ return !reduce && !window.__swNone && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function'; }
-  function rests(m, el){ try { if(window.rudyRest && rudyRest[m]) rudyRest[m](el); } catch(e){} }   // v479: decorative animations (see v478)
+  function rests(m, el){ try { if(window.rudyRest && rudyRest[m]) rudyRest[m](el); } catch(e){} }
+  function clock(id){ try { if(id === 'home' && window.rudyClockNow) rudyClockNow(); } catch(e){} }                          // v483: see tick (home clock)   // v479: decorative animations (see v478)
   function unwarm(id){ var el = document.getElementById('page-' + id); delete warmed[id]; if(el && el.classList.contains('sw-warm')){ unpin(el, 'sw-warm'); rests('show', el); } }
   function warmPage(id, side){
     var el = document.getElementById('page-' + id), act = document.querySelector('#app-shell .page.active');
@@ -25780,6 +25801,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     pin(el, r.left, r.top + (document.body.scrollTop || 0), r.width); away(el, side);
     el.classList.add('sw-warm');
     window.__rudyPerfKind = 'warm'; try { _renderPageContent(id); } catch(e){} window.__rudyPerfKind = '';   // (v415: named for the timing)
+    clock(id);
     centre(el);                                                          // lays it out now, while idle
     rests('hide', el);
     warmed[id] = { sig:sig(id), side:side };
@@ -25788,14 +25810,14 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   // v482: see .sw-warm. __swOld: the way up to v481, for the comparison in "ทดสอบละเอียด" (Settings → สถานะระบบ).
   function away(el, side){
     var W = window.innerWidth || 390, l = parseFloat(el.style.left) || 0, w = parseFloat(el.style.width) || W;
-    el.style.transform = tf(window.__swOld ? side * W * 1.5 : side > 0 ? W - l - 1 : 1 - l - w);
+    el.style.transform = tf(window.__swOld ? side * W * 1.5 : side > 0 ? W - l - .1 : .1 - l - w);
   }
   window.rudySwipeTry = {                                                          // for that test only: a finger, the way up to v481, no ready pages
     down:function(x, y){ begin({ touches:[{ clientX:x, clientY:y }] }, document.querySelector('#app-shell .page.active')); },
     move:function(x, y){ drag({ touches:[{ clientX:x, clientY:y }] }); },
-    up:function(){ end(false); }, moving:function(){ return !!(st || busy); },
+    up:function(){ end(false); }, moving:function(){ return !!(st || busy); }, stood:function(){ return stoodAt; },   // when the last slide ended
     ready:function(id){ var w = warmed[id]; return !!w && w.sig === sig(id); },
-    old:function(on){ window.__swOld = !!on; Object.keys(warmed).forEach(function(id){ var el = document.getElementById('page-' + id); if(el && el.classList.contains('sw-warm')) away(el, warmed[id].side); }); },
+    old:function(on){ window.__swOld = !!on; document.documentElement.classList.toggle('sw-old', !!on); Object.keys(warmed).forEach(function(id){ var el = document.getElementById('page-' + id); if(el && el.classList.contains('sw-warm')) away(el, warmed[id].side); }); },
     none:function(on){ window.__swNone = !!on; if(on) Object.keys(warmed).forEach(unwarm); else warmSoon(50); }
   };
   // v480: every bottom tab is kept ready, not only the two beside the active one: on the owner's phone not one page
@@ -25941,7 +25963,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     delete warmed[id];
     pin(el, s.left0, s.top0, s.w0); el.style.transform = tf(s.x + side * s.W); el.style.willChange = 'transform';
     el.classList.add('sw-peek'); el.classList.remove('sw-warm'); rests('show', el);
-    if(!ready){ try { _renderPageContent(id); } catch(e){} if(was) replayCss(el); }
+    if(!ready){ try { _renderPageContent(id); } catch(e){} clock(id); if(was) replayCss(el); }
     else replayIn(el);                                                   // v411
     s.peek = el; s.peekId = id; s.peekFit = centre(el); s.peekSig = key;
     if(window.rudyPerfNote) rudyPerfNote('build', performance.now() - b0);   // v406: render + layout of the page beside the finger
@@ -25966,24 +25988,26 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     if(cut && t.closest('.sw-peek')){ land(); if(t.closest('.page.active')) return; }   // v482: it slides in to stay: it stands at once and takes the touch itself
     if(e.type === 'touchstart'){                                                     // v482: also on the hair of a parked page at the screen's edge
       letGo(); land();
-      var a = document.querySelector('#app-shell .page.active'), p = e.touches[0];
-      begin(e, a && document.elementsFromPoint(p.clientX, p.clientY).filter(function(x){ return a.contains(x); })[0]);
+      var a = document.querySelector('#app-shell .page.active'); begin(e, a && under(a, e.touches[0]));
     }
     e.stopPropagation(); if(e.type === 'click') e.preventDefault();
   }
   // v480: a swipe or tap that comes while a page still slides used to be ignored (4 of 8 quick swipes in a test). The page
   // lands at once instead and the new one starts.
-  var cut = null;
+  var cut = null, stoodAt = 0;
   function land(){ if(busy && cut) cut(); }
   window.rudySwipeLand = land;
   ['touchstart', 'pointerdown', 'mousedown', 'click'].forEach(function(n){ document.addEventListener(n, shut, { capture:true, passive:n !== 'click' }); });
   document.addEventListener('touchstart', function(e){ letGo(); begin(e, e.target); }, { passive:true });
+  function under(pg, t){ return document.elementsFromPoint(t.clientX, t.clientY).filter(function(x){ return pg.contains(x); })[0]; }   // what of this page lies under the finger
   function begin(e, on){
     if(e.touches.length !== 1) return;
+    var slid = busy && cut; land();                                       // v483: first: until then the page that leaves is the active one
     var shell = document.getElementById('app-shell'); if(!shell || !shell.offsetWidth) return;
-    var pg = document.querySelector('#app-shell .page.active'); if(!pg || !on || !pg.contains(on)) return;
+    var pg = document.querySelector('#app-shell .page.active'); if(pg && slid && !(on && pg.contains(on))) on = under(pg, e.touches[0]);
+    if(!pg || !on || !pg.contains(on)) return;
     if(blocked(on)) return;
-    land(); if(busy) return;
+    if(busy) return;
     var t = e.touches[0], now = performance.now();
     st = { x0:t.clientX, y0:t.clientY, pg:pg, lock:'', x:0, vx:0, lx:0, lt:now, side:0, peek:null, peekId:'', peekFit:0 };
   }
@@ -26057,7 +26081,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     var out = pg.animate([{ transform:tf(dx) }, { transform:tf(dir * W) }], { duration:dur, easing:EASE, fill:'forwards' });
     var done = false;
     function tidy(){
-      if(done) return; done = true;
+      if(done) return; done = true; stoodAt = performance.now();
       try { out.cancel(); } catch(e){}
       putBack(pg, left, at, saved); busy = false; cut = null;             // v480
       if(id !== 'stats') warmSoon(90);                                    // v480: the next one that way at once if it is not ready (ตัวเลข grows its charts first)
@@ -26073,7 +26097,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     if(peek){
       // the page is already built and on screen: make it the active one where it is and let it finish
       var f = s.peekFit; s.peek = null;
-      if(!nav(id, next, true)){ unpin(peek, 'sw-peek'); tidy(); return; }
+      if(!nav(id, next, true)){ unpin(peek, 'sw-peek'); tidy(); return; } clock(id);
       unpin(peek, 'sw-peek'); shown = { id:id, sig:s.peekSig };
       if(f){ peek.style.display = 'flex'; peek.style.flexDirection = 'column'; peek.style.justifyContent = 'center'; peek.style.minHeight = f + 'px'; }   // as the auto layout will
       slideIn(peek);
@@ -26098,10 +26122,10 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     pg.classList.add('sw-go');
     try { tabs().forEach(function(b){ b.classList.toggle('active', b === btn); }); } catch(e){}   // the tab lights up at once
     var a = pg.animate(o.out, { duration:o.od, easing:o.eo, fill:'forwards' }), b = np.animate(o.inn, { duration:o.dur, easing:o.ei, fill:'forwards' }), done = false, t0 = performance.now();
-    pg.style.transform = np.style.transform = '';
+    pg.style.transform = np.style.transform = '';                        // (the animations hold them where they end)
     try { a.ready.then(function(){ if(a.startTime != null && o.od === o.dur) b.startTime = a.startTime; if(window.rudyPerfNote) rudyPerfNote('go', Math.max(1, performance.now() - t0)); }, function(){}); } catch(e){}
     function tidy(){
-      if(done) return; done = true;
+      if(done) return; done = true; stoodAt = performance.now();
       var saved = {}; FIX.forEach(function(k){ saved[k] = pg.style[k]; });
       if(pg.style.display === 'flex'){ pg.style.setProperty('--sw-mh', pg.style.minHeight || '0px'); pg.classList.add('sw-flex'); }
       pg.classList.add('sw-out'); pg.classList.remove('sw-go');
@@ -26113,7 +26137,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       } else { btn.classList.remove('active'); if(was) was.classList.add('active'); glide('settle'); }
       putBack(pg, ok ? o.left : null, o.at, saved);
       try { a.cancel(); b.cancel(); } catch(e){}
-      busy = false; cut = null; if(id !== 'stats') warmSoon(90);
+      busy = false; cut = null; clock(id); if(id !== 'stats') warmSoon(90);
     }
     cut = tidy; b.onfinish = tidy; setTimeout(tidy, o.dur + 400);
   }
@@ -26136,13 +26160,14 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       var c0 = performance.now(), key = WARM[id] ? sig(id) : '', w = warmed[id], was = np.classList.contains('sw-warm'), ready = !!(w && was && w.sig === key);
       var vh = window.innerHeight || 0, r = pg.getBoundingClientRect(), at = { left:r.left, top:r.top + (document.body.scrollTop || 0), width:r.width };
       var left = shown && 'page-' + shown.id === pg.id ? shown : null; shown = null; heading = back ? -1 : 1; busy = true;
-      var s = back ? 1 : -1, KO = [{ opacity:1, transform:'none' }, { opacity:0, transform:'translateX(' + (s * 36) + 'px) scale(.97)' }], KI = [{ opacity:0, transform:'translateX(' + (-s * 56) + 'px) scale(.98)' }, { opacity:1, transform:'none' }];
+      var s = back ? 1 : -1, KO = [{ opacity:1, transform:'translateX(0) scale(1)' }, { opacity:0, transform:'translateX(' + (s * 36) + 'px) scale(.97)' }],
+        KI = [{ opacity:0, transform:'translateX(' + (-s * 56) + 'px) scale(.98)' }, { opacity:.999, transform:'translateX(0) scale(1)' }];   // v483: .999, never "none": see .sw-warm (reaching 1 paints the page again)
       // v482: a tab pressed on the bar: the page is changed once it stands (see late). Other calls (from the app's own code,
       // which may go on with the new page at once) change it first, as before.
       if(key && !window.__swOld && btn && btn.classList && btn.classList.contains('nav-btn') && btn.getAttribute('data-page') === id){
-        pin(np, at.left, at.top, at.width); np.style.transform = ''; np.style.zIndex = '1';
+        pin(np, at.left, at.top, at.width); np.style.transform = tf(0); np.style.zIndex = '1';
         np.classList.add('sw-peek'); np.classList.remove('sw-warm'); rests('show', np); delete warmed[id];
-        if(ready) replayIn(np); else { try { _renderPageContent(id); } catch(e){} if(was) replayCss(np); }
+        if(ready) replayIn(np); else { try { _renderPageContent(id); } catch(e){} clock(id); if(was) replayCss(np); }
         var ft = centre(np); if(!ft) np.classList.remove('sw-flex');
         if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
         np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
@@ -26157,7 +26182,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       var f = was ? parseFloat(np.style.getPropertyValue('--sw-mh')) || 0 : 0;
       if(was){ unpin(np, 'sw-warm'); rests('show', np); } delete warmed[id];
       window.__rudySwipeSkipRender = ready ? id : null; went = true;
-      try { go(); } finally { window.__rudySwipeSkipRender = null; }
+      try { go(); } finally { window.__rudySwipeSkipRender = null; } clock(id);
       if(ready) replayIn(np); else { if(was) replayCss(np); var h = np.scrollHeight; f = h > 0 && h < fit() ? fit() : 0; }
       if(f){ np.style.display = 'flex'; np.style.flexDirection = 'column'; np.style.justifyContent = 'center'; np.style.minHeight = f + 'px'; }   // as the auto layout will
       np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left');
@@ -26219,6 +26244,10 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   try {
     if(typeof document.getAnimations !== 'function') return;
     var REST_MS = 20000, last = performance.now(), held = [];
+    // v483: a part that was not displayed for a while gets new animations. Safari makes them — and knows that the old ones
+    // are over — only once a style is asked for; until then an old one looked alive, was started again, and ran beside the new one.
+    function fresh(t){ void getComputedStyle(t).animationName; }
+    function twin(a){ var t = a.effect.target; return t.getAnimations({ subtree:true }).some(function(b){ return b !== a && b.animationName === a.animationName && b.effect && b.effect.target === t && b.effect.pseudoElement === a.effect.pseudoElement; }); }
     var DECOR = /^(wg(Turn|Nudge|Hop|Dot|Coin)|pl(Sprout|Idle|Hop|Glow)|slideArrowPulse|hqColon|hwcGlow|haStreakFlame|fillSheen|btnShine|blobFloat[12]|livePulse|rg(Shadow|Float|Breathe)|aiFabBob|aiOrbWiggle|esFloat|sky(Fog|Drift|Spin|Twinkle)|ultraRays)$/;
     function rest(){
       document.getAnimations().forEach(function(a){
@@ -26238,9 +26267,12 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       var h = held; held = [];
       h.forEach(function(a){
         try {
-          if(a.playState === 'idle' || !a.effect) return;       // its element is gone or has another animation now
-          var over = a.playState === 'finished';
+          var t = a.effect && a.effect.target; if(!t) return;
+          fresh(t);
+          if(a.playState === 'idle' || twin(a)) return;         // its element is gone or has another animation now
+          var over = a.playState === 'finished', p = t.closest('.sw-warm');
           a.effect.updateTiming({ iterations:Infinity });
+          if(p){ off(p, a); return; }                           // v483: on a page that is not seen: once it is shown
           if(over){ a.currentTime = 0; a.play(); }
         } catch(e){}
       });
@@ -26261,10 +26293,11 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     function resume(a){
       try {
         var t = a.effect && a.effect.target; if(!t || !t.isConnected) return;
-        if(a.playState === 'paused'){ a.play(); return; }
+        fresh(t);
+        if(a.playState === 'paused'){ if(!twin(a)) a.play(); return; }
         if(a.playState !== 'idle' || !OFF.has(a)) return;
         OFF.delete(a); var p = t.closest('.page'); if(p && !/\b(active|sw-\w+)\b/.test(p.className)) return;
-        if(!t.getAnimations({ subtree:true }).some(function(b){ return b !== a && b.animationName === a.animationName && b.effect && b.effect.target === t && b.effect.pseudoElement === a.effect.pseudoElement; })) a.play();
+        if(!twin(a)) a.play();
       } catch(e){}
     }
     function still(){ if(!stopped.length) stopped = document.getAnimations().filter(halt); if(!st) st = setTimeout(over, 120); }
@@ -26280,7 +26313,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     function hid(pg){ var l = HID.get(pg); if(!l) HID.set(pg, l = []); return l; }
     // v482: taken off, not paused: Safari counts a paused transform animation as a running one and goes through its layers
     // again on every frame (GraphicsLayerCA: isRunningTransformAnimation)
-    function hide(pg){ if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(endless(a)) off(pg, a); }); }
+    function hide(pg){ fresh(pg); if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(endless(a)) off(pg, a); }); }
     function tuck(pg){ if(!st) hide(pg); }                 // just hidden: while a rest is on, over() keeps its animations stopped
     function show(pg){ var l = HID.get(pg); if(!l) return; HID.delete(pg); if(st) stopped = stopped.concat(l); else l.forEach(resume); }
     window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; },
