@@ -25,6 +25,25 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
 <!-- v452: chart.js and xlsx load when first needed (rudyLib below), not on every open -->
 <script>
+// v486: what the app does every so often (some 45 timers: greeting, pay, weather, robot, sync notes …) waits while a page
+// slides under the finger and runs once it stands, at most once per timer. Any of them can come due in the middle of a
+// swipe, and one that writes to a page has the phone lay it out and paint it again there. Timers under a second
+// (countdowns on screen, typing) are left alone; so is everything if this part should fail.
+(function(){
+  'use strict';
+  try {
+    var every = window.setInterval, stop = window.clearInterval, due = new Map();
+    var moving = function(){ return !!(window.rudySwipeTry && window.rudySwipeTry.sliding()); };
+    var later = function(id, run){ due.set(id, setTimeout(function(){ if(moving()){ later(id, run); return; } due.delete(id); run(); }, 120)); };
+    window.setInterval = function(f, ms){
+      if(typeof f !== 'function' || !(ms >= 1000)) return every.apply(window, arguments);
+      var a = Array.prototype.slice.call(arguments, 2), run = function(){ f.apply(window, a); };
+      var id = every.call(window, function(){ if(!moving()) run(); else if(!due.has(id)) later(id, run); }, ms);
+      return id;
+    };
+    window.clearInterval = function(id){ if(due.has(id)){ clearTimeout(due.get(id)); due.delete(id); } return stop.call(window, id); };
+  } catch(e){}
+})();
 // v452: chart.js (the charts on ตัวเลข and the team's month dashboard) and xlsx (Excel export) are loaded when first
 // needed, not on every open: ~1.1 MB of JavaScript that was about half the script work before the page was ready, and
 // ~10 MB of memory (Chromium at phone speed: 526 → 271 ms; heap 14.4 → 4.8 MB, xlsx ~9 MB of it). xlsx starts loading
@@ -4919,7 +4938,7 @@ function startClock(){
   // v483: not while a page moves, and not on a Home kept ready beside the screen: each second painted that part of the page
   // again. The swipe code sets it right whenever it makes Home ready (which it does again when the minute has changed) and
   // once Home stands (rudyClockNow): only the seconds wait, and only while it slides in.
-  function moving(){ return performance.now() < (window.__rudyBusyUntil||0) || !!(window.rudySwipeTry && rudySwipeTry.moving()); }
+  function moving(){ return performance.now() < (window.__rudyBusyUntil||0) || !!(window.rudySwipeTry && rudySwipeTry.sliding()); }
   // v486: every 5 s beside the screen, so that the hands and the seconds hardly jump as Home stands
   let _besideAt = 0;
   function resting(){
@@ -13338,7 +13357,7 @@ if('serviceWorker' in navigator) {
     (function(){
       let raf = 0, adjT = 0;
       function adjust(){
-        if (performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.moving())){ clearTimeout(adjT); adjT = setTimeout(adjust, 120); return; }   // v484: not while a page moves; it measures every page anew
+        if (performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.sliding())){ clearTimeout(adjT); adjT = setTimeout(adjust, 120); return; }   // v484: not while a page moves; it measures every page anew
         if (raf) return;
         raf = requestAnimationFrame(function(){
           raf = 0;
@@ -24176,7 +24195,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     if(rec !== r) return;
     if(rec.prev) rec.g.push(now - rec.prev); else rec.first = now - rec.t0; rec.prev = now;
     if(document.hidden){ rec = null; return; }
-    var drag = r.k === 'swipe' && !r.end && window.rudySwipeTry && rudySwipeTry.moving();       // v483: the finger rests halfway: not over yet
+    var drag = r.k === 'swipe' && !r.end && window.rudySwipeTry && rudySwipeTry.sliding();       // v483: the finger rests halfway: not over yet
     if(drag || now < (window.__rudyBusyUntil || 0) + 120 || rec.g.length < 3) requestAnimationFrame(tick.bind(null, r)); else finish();
   }
   function ping(r){
@@ -25857,7 +25876,10 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   window.rudySwipeTry = {                                                          // for that test only: a finger, the way up to v481, no ready pages
     down:function(x, y){ begin({ touches:[{ clientX:x, clientY:y }] }, document.querySelector('#app-shell .page.active')); },
     move:function(x, y){ drag({ touches:[{ clientX:x, clientY:y }] }); },
-    up:function(){ end(false); }, moving:function(){ return !!(st || busy); }, stood:function(){ return stoodAt; },   // when the last slide ended
+    up:function(){ end(false); }, moving:function(){ return !!(st || busy); },
+    // v486: for the rest of the app: a page is dragged or slides. A finger that has not moved for 5 s does not count: iOS does not
+    // always say that it was lifted (a call coming in), and nothing may wait for ever.
+    sliding:function(){ return !!(busy || (st && st.lock && performance.now() - st.lt < 5000)); }, stood:function(){ return stoodAt; },   // when the last slide ended
     ready:function(id){ var w = warmed[id]; return !!w && w.sig === sig(id); },
     old:function(on){ window.__swOld = !!on; document.documentElement.classList.toggle('sw-old', !!on); Object.keys(warmed).forEach(function(id){ var el = document.getElementById('page-' + id); if(el && el.classList.contains('sw-warm')) away(el, warmed[id].side); }); },
     none:function(on){ window.__swNone = !!on; if(on) Object.keys(warmed).forEach(unwarm); else warmSoon(50); }
@@ -27227,7 +27249,7 @@ body.dark #late-stack > div{ background:rgba(44,44,54,.62) !important; border-co
     function check(){ raf = 0; set(scroller().scrollTop > thr); }
     document.addEventListener('scroll', function(){ if(!raf) raf = requestAnimationFrame(check); }, { passive:true, capture:true });
     bar.addEventListener('click', function(){ try { scroller().scrollTo({ top:0, behavior:'smooth' }); } catch(e){ scroller().scrollTop = 0; } });
-    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(function(){ if(performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.moving())) later(); else measure(); }, 60); }   // v484: not while a page moves
+    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(function(){ if(performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.sliding())) later(); else measure(); }, 60); }   // v484: not while a page moves
     var mo = new MutationObserver(function(list){ for(var i = 0; i < list.length; i++){ if(list[i].target.classList && list[i].target.classList.contains('active')){ set(false); later(); return; } } });
     Array.prototype.forEach.call(document.querySelectorAll('#app-shell .page'), function(p){ mo.observe(p, { attributes:true, attributeFilter:['class'] }); });
     window.addEventListener('resize', later);

@@ -14,7 +14,8 @@ const SKY = { rudy_team_look: 'sky', tt_ui: 'corp', rudy_ios: '0' };
 const now = new Date(), YM = now.toISOString().slice(0, 7);
 const RECS = monthRecords('a1', YM, Math.max(1, now.getDate() - 1), [['06:02', '17:30']]);
 // what the app does once a minute can be done at will: __min
-const EVERY_MIN = () => { const real = window.setInterval; window.__min = []; window.setInterval = function (f, ms) { if (ms === 60000) window.__min.push(f); return real.apply(this, arguments); }; };
+const EVERY_MIN = () => { window.__min = []; let real = window.setInterval; const mine = g => function (f, ms) { if (ms === 60000 && typeof f === 'function') window.__min.push(f); return g.apply(window, arguments); };
+  Object.defineProperty(window, 'setInterval', { configurable: true, get: () => real, set: g => { real = mine(g); } }); };
 const open = (b, o) => openApp(b, Object.assign({ user: TEAM, employees: [TEAM, WORKER, WORKER2], records: RECS, storage: SKY, settle: 1500, init: EVERY_MIN }, o));
 const DECOR = /^(wg|pl|slideArrow|hqColon|hwcGlow|haStreak|fillSheen|btnShine|blobFloat|livePulse|rg|aiFabBob|aiOrbWiggle|esFloat)/;
 const active = p => p.evaluate(() => document.querySelector('#app-shell .page.active').id.slice(5));
@@ -222,6 +223,17 @@ let b;
   ok(busy.read <= 1, 'no page is measured during a swipe of 0.5 s, 0.7 s of the finger resting, and the slide (once at most, by the page that is made ready) ' + JSON.stringify(busy));
   ok(busy.size.length === 1, 'the circle on the tab bar keeps its size and only moves');
   await still(); await p.waitForTimeout(700); ok(await p.evaluate(() => { const a = document.querySelector('.nav-btn.active').getBoundingClientRect(), c = document.getElementById('ng-glider').getBoundingClientRect(); return Math.abs(a.left - c.left) < 2 && Math.abs(a.width - c.width) < 2; }), 'and lies on the tab');
+
+  section('what the app does every so often waits while a page slides');
+  await tap('home'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('history'), null, { timeout: 20000 }); await p.waitForTimeout(500);
+  const timers = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), T = rudySwipeTry, out = { during: 0, after: 0, off: 0, args: '', quick: 0 };
+    const id = setInterval((x, y) => { if (T.moving()) out.during++; else out.after++; out.args = x + y; }, 1000, 'a', 'b'), gone = setInterval(() => out.off++, 1000), quick = setInterval(() => { if (T.moving()) out.quick++; }, 100);
+    await w(300); T.down(300, 300); T.move(260, 300); await w(1500); clearInterval(gone); T.move(120, 300); T.up(); while (T.moving()) await w(5); await w(400); out.soon = out.after; clearInterval(id); clearInterval(quick); await w(1300); out.end = out.after - out.soon; return out; });
+  ok(!timers.during && timers.soon === 1 && timers.args === 'ab', 'one that comes due under the finger runs once, right after the page stands ' + JSON.stringify(timers));
+  ok(!timers.off && !timers.end && timers.quick > 5, 'one switched off meanwhile does not run any more; timers under a second are not touched');
+  await still(); await p.waitForTimeout(400); await tap('home'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('history'), null, { timeout: 20000 });
+  const lost = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), T = rudySwipeTry; let n = 0; const id = setInterval(() => n++, 1000); T.down(300, 300); T.move(260, 300); await w(3000); const held = n; await w(4300); const ran = n; clearInterval(id); T.move(299, 300); T.up(); return [held, ran]; });
+  ok(lost[0] === 0 && lost[1] >= 1, 'a finger the phone never says was lifted does not hold them for ever (5 s) ' + JSON.stringify(lost)); await still(); await p.waitForTimeout(600);
 
   section('nothing on the pages starts, ends or counts while one slides');
   await p.evaluate(more => { records = records.concat(more); }, monthRecords('a1', '2026-11', 27, [['06:02', '17:30']]));   // the bars are the last 7 days (it is 28 Nov here)
