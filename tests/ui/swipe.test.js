@@ -217,11 +217,30 @@ let b;
     Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { if (on && this.classList.contains('page')) out.read++; return d.get.call(this); } });
     Element.prototype.getBoundingClientRect = function () { if (on && this.closest && this.closest('.page-title, .ha-greet-name')) out.read++; return g.call(this); };
     const mo = new MutationObserver(() => out.size.push(G.style.width + ' ' + G.style.height)); out.size.push(G.style.width + ' ' + G.style.height); mo.observe(G, { attributes: true, attributeFilter: ['style'] });
-    const t0 = performance.now(); rudySwipeTry.down(300, 300); await new Promise(ok => (function step() { const k = Math.min(1, (performance.now() - t0) / 500); rudySwipeTry.move(300 - 200 * k, 300); k < 1 ? requestAnimationFrame(step) : ok(); })()); out.drag = out.read; rudySwipeTry.up();
+    const t0 = performance.now(); rudySwipeTry.down(300, 300); await new Promise(ok => (function step() { const k = Math.min(1, (performance.now() - t0) / 500); rudySwipeTry.move(300 - 200 * k, 300); k < 1 ? requestAnimationFrame(step) : ok(); })()); await new Promise(r => setTimeout(r, 700)); out.drag = out.read; rudySwipeTry.up();
     while (rudySwipeTry.moving()) await new Promise(r => setTimeout(r, 4)); on = false; mo.disconnect(); Object.defineProperty(Element.prototype, 'scrollHeight', d); Element.prototype.getBoundingClientRect = g; out.size = [...new Set(out.size)]; return out; });
-  ok(busy.read <= 1, 'no page is measured during a swipe of 0.5 s and its slide (once at most, by the page that is made ready) ' + JSON.stringify(busy));
+  ok(busy.read <= 1, 'no page is measured during a swipe of 0.5 s, 0.7 s of the finger resting, and the slide (once at most, by the page that is made ready) ' + JSON.stringify(busy));
   ok(busy.size.length === 1, 'the circle on the tab bar keeps its size and only moves');
   await still(); await p.waitForTimeout(700); ok(await p.evaluate(() => { const a = document.querySelector('.nav-btn.active').getBoundingClientRect(), c = document.getElementById('ng-glider').getBoundingClientRect(); return Math.abs(a.left - c.left) < 2 && Math.abs(a.width - c.width) < 2; }), 'and lies on the tab');
+
+  section('nothing on the pages starts, ends or counts while one slides');
+  await p.evaluate(more => { records = records.concat(more); }, monthRecords('a1', '2026-11', 27, [['06:02', '17:30']]));   // the bars are the last 7 days (it is 28 Nov here)
+  await tap('team'); await still(); await tap('home'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('history') && document.querySelectorAll('#page-history .mc2-bar').length > 1, null, { timeout: 25000 }); await p.waitForTimeout(800);
+  const quiet = await p.evaluate(async () => {        // home → ย้อนหลัง → หน้าหลัก → ย้อนหลัง → ตัวเลข, one after the other
+    const w = ms => new Promise(r => setTimeout(r, ms)), T = rudySwipeTry, out = { during: [], bars: 0, after: 0, hidden: 0 }; let on = '', t0 = 0; const sliding = () => on && !(T.stood() > t0);
+    const page = n => (n.nodeType === 1 ? n : n.parentElement || document.body).closest('.page');
+    ['animationstart', 'animationend', 'transitionstart', 'transitionend'].forEach(k => document.addEventListener(k, e => { const pg = page(e.target); if (!pg || e.target.closest('#clock-hero, #hw-container, [id^=hw-]')) return;
+      if (sliding()) { const a = e.target.getAnimations().find(a => a.animationName === e.animationName); if (e.animationName && (!a || a.playState !== 'running')) return;   // news of one that is held still or over
+        out.during.push(on + ' ' + k + ' ' + (e.animationName || e.propertyName) + ' ' + (e.target.id || String(e.target.className.baseVal ?? e.target.className))); } else if (e.animationName === 'mc2Grow' && k === 'animationstart') out.bars++; }, true));
+    const last = new Map(); new MutationObserver(l => { const seen = new Set(); l.forEach(m => { const pg = page(m.target), el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!pg || !el || el.closest('#clock-hero, #hw-container, [id^=hwb-], [id^=hw-]')) return;   // (the clock, and Home's widgets, once a minute)
+      if (sliding()) out.during.push(on + ' text ' + (m.target.id || (m.target.parentElement || {}).id || m.target.className)); else if (pg.classList.contains('sw-warm')) seen.add(m.target); }); seen.forEach(t => { const n = (last.get(t) || 0) + 1; last.set(t, n); out.hidden = Math.max(out.hidden, n); }); }).observe(document.getElementById('app-shell'), { subtree: true, childList: true, characterData: true });
+    for (const [d, to] of [[-1, 'history'], [1, 'home'], [-1, 'history'], [-1, 'stats']]) { for (let i = 0; i < 300 && (T.moving() || !T.ready(to)); i++) await w(40); await w(250); const x0 = d < 0 ? 300 : 90; t0 = performance.now(); T.down(x0, 300); T.move(x0 + d * 12, 300); for (let i = 0; i < 3; i++) await new Promise(ok => requestAnimationFrame(ok)); on = '→' + to;   // (news of what ended just before still comes in the first frames)
+      await new Promise(ok => requestAnimationFrame(function step() { const k = Math.min(1, (performance.now() - t0) / 300); T.move(x0 + d * 200 * k, 300); k < 1 ? requestAnimationFrame(step) : ok(); })); T.up(); while (T.moving()) await w(2); on = ''; await w(700); }
+    return out; });
+  ok(!quiet.during.length, 'four swipes in a row: no animation starts or ends on a page and no number counts in between ' + JSON.stringify(quiet.during.slice(0, 6)));
+  ok(quiet.bars >= 2, 'the bars of the last 7 days grow once ย้อนหลัง stands (' + quiet.bars + ')');
+  ok(quiet.hidden < 12, 'numbers on a page nobody sees are written at once, not on every frame (' + quiet.hidden + ')');
+  await still(); await p.waitForTimeout(500);
 
   section('nothing is painted again to start a swipe');
   await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home') && rudySwipeTry.ready('stats'), null, { timeout: 20000 }); await p.waitForTimeout(600);
@@ -258,7 +277,7 @@ let b;
   await p.waitForTimeout(700); const s0 = await state(), m0 = await moves(); await p.evaluate(() => onSmoothTest(true));
   await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 60000 }); await still(); await p.waitForTimeout(1200);
   const t2 = await p.evaluate(() => document.getElementById('fps2-out').innerText), m1 = await moves();
-  ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /แบบใหม่ช้าที่/.test(t2) && /แบบเดิม ×2/.test(t2) && /แบบใหม่ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
+  ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /ช้าที่/.test(t2) && /แบบเดิม ×2/.test(t2) && /ใหม่ ปัดติดกัน ×2/.test(t2) && /ใหม่ เว้น 2 วิ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
   ok(await state() === s0 && m0.every(x => m1.includes(x)) && !(await twice()).length, 'afterwards the app is as it was, on ตั้งค่า, and the timing log has none of its swipes ' + JSON.stringify([m0, m1]));
   ok(!(await decor(p, '.page:not(.active)')).length, 'and nothing moves on the pages that are not seen ' + JSON.stringify(await decor(p, '.page:not(.active)')));
   await p.evaluate(() => onSmoothTest(true)); await p.waitForTimeout(1500); await p.mouse.click(200, 400); await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 20000 }); await p.waitForTimeout(900);

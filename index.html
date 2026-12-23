@@ -3894,7 +3894,7 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
       <button class="btn-primary" id="hcheck-log-btn" onclick="onShowErrorLog()" style="background:linear-gradient(135deg,#FF9F0A,#FF6B00);width:100%">📋 ดู Error Log</button>
       <button class="btn-primary" id="fps-run-btn" onclick="onMeasureFps()" style="background:linear-gradient(135deg,#5AC8FA,#0A84FF);width:100%;margin-top:8px">🎞️ วัดความลื่น (FPS)</button>
       <div id="fps-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
-      <button class="btn-primary" id="fps2-run-btn" onclick="onSmoothTest()" style="background:linear-gradient(135deg,#BF5AF2,#5E5CE6);width:100%;margin-top:8px">🔬 ทดสอบละเอียด (45 วินาที)</button>
+      <button class="btn-primary" id="fps2-run-btn" onclick="onSmoothTest()" style="background:linear-gradient(135deg,#BF5AF2,#5E5CE6);width:100%;margin-top:8px">🔬 ทดสอบละเอียด (1 นาที)</button>
       <div id="fps2-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.5;color:var(--text2)"></div>
       <button class="btn-primary" id="boot-log-btn" onclick="onShowBootLog()" style="background:linear-gradient(135deg,#64D2FF,#5E5CE6);width:100%;margin-top:8px">⏱️ เวลาเปิดแอพ</button>
       <div id="boot-log-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
@@ -10917,7 +10917,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v484';
+const APP_VERSION = 'v485';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -13330,7 +13330,7 @@ if('serviceWorker' in navigator) {
     (function(){
       let raf = 0, adjT = 0;
       function adjust(){
-        if (performance.now() < (window.__rudyBusyUntil || 0)){ clearTimeout(adjT); adjT = setTimeout(adjust, 120); return; }   // v484: not while a page moves; it measures every page anew
+        if (performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.moving())){ clearTimeout(adjT); adjT = setTimeout(adjust, 120); return; }   // v484: not while a page moves; it measures every page anew
         if (raf) return;
         raf = requestAnimationFrame(function(){
           raf = 0;
@@ -21147,7 +21147,7 @@ body.corp.dark #place-switch .place-opt:not(.active){ background:rgba(255,255,25
 /* v302: ดุ๊กดิ๊ก everywhere — idle motion on key buttons + squishy pop on tap */
 /* bottom nav: the active tab's icon hops */
 .nav-btn svg{ transform-origin:50% 100%; }
-.nav-btn.active svg{ animation:wgHop 2.6s ease-in-out infinite; }
+.nav-btn.active svg{ animation:wgHop 2.6s ease-in-out .7s infinite; }   /* v485: .7s: not while the page still slides in */
 /* slide-to-check-in: the arrow nudges right (thumb itself is dragged via transform — untouched) */
 #slide-thumb .thumb-arrow{ animation:wgNudge 1.3s ease-in-out infinite; }
 .slide-action.is-dragging #slide-thumb .thumb-arrow{ animation:none; }   /* v303: still while dragging */
@@ -24055,7 +24055,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     var btn = document.getElementById('fps2-run-btn'), out = document.getElementById('fps2-out'), T = window.rudySwipeTry, root = document.documentElement;
     if(!btn || !out || busy || !T || typeof Promise === 'undefined') return;
     busy = true; btn.disabled = true; out.style.display = 'block'; out.textContent = 'กำลังทดสอบ…'; window.__smoothTest = true;
-    var y0 = document.body.scrollTop, undo = [], stop = '', steps = [], ways = { old:[], now:[] };
+    var y0 = document.body.scrollTop, undo = [], stop = '', steps = [], ways = { old:[], now:[], calm:[] };
     var cover = document.createElement('div'), pill = document.createElement('div');
     cover.id = 'pt-cover'; pill.id = 'pt-pill'; document.body.appendChild(cover); document.body.appendChild(pill);
     cover.addEventListener('click', function(){ stop = 'หยุดแล้ว เพราะแตะจอระหว่างทดสอบ'; });
@@ -24081,9 +24081,9 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       }
     }
     async function until(fn, ms){ var t = performance.now(); while(!fn()){ go(); if(performance.now() - t > ms) return false; await wait(40); } return true; }
-    async function swipe(dir, to){               // the finger: 200 px in 0.3 s, then let go
+    async function swipe(dir, to, rest){               // the finger: 200 px in 0.3 s, then let go
       if(!await until(function(){ return !T.moving() && T.ready(to); }, 5000)) return null;
-      await wait(500); go(); if(window.rudyRest) rudyRest.wake();          // nobody touches the app: its 20 s rest would come in the middle
+      await wait(rest ? 2000 : 500); go(); if(window.rudyRest) rudyRest.wake();          // nobody touches the app: its 20 s rest would come in the middle
       var x0 = dir < 0 ? 300 : 90, f = frames(); await wait(120); var t0 = performance.now(), t1, t2;
       T.down(x0, 300);
       await new Promise(function(ok){ requestAnimationFrame(function step(){ var k = Math.min(1, (performance.now() - t0) / 300); T.move(x0 + dir * 200 * k, 300); if(k < 1 && !stop) requestAnimationFrame(step); else ok(); }); });
@@ -24095,9 +24095,12 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     }
     async function swipes(){
       showPage('home', document.querySelector('.nav-btn[data-page=home]')); await until(function(){ return !T.moving(); }, 2000);
-      for(var r = 0, R = quick ? 2 : 4; r < R; r++){
-        var way = r % 2 ? 'now' : 'old'; T.old(way === 'old'); pill.textContent = 'ทดสอบการปัด ' + (r + 1) + '/' + R + ' — อย่าแตะจอ'; await wait(600);
-        for(var i = 0; i < (quick ? 2 : 4); i++){ var x = await swipe(i % 2 ? 1 : -1, i % 2 ? 'home' : 'history'); go(); if(x) ways[way].push(x); }
+      // v485: the way up to v481, today's in quick succession, and today's with 2 s in between — what is late only in quick
+      // succession still belongs to the last page change; what is late either way belongs to the page coming in
+      var plan = quick ? ['old', 'now', 'calm'] : ['old', 'now', 'calm', 'now', 'calm'];
+      for(var r = 0; r < plan.length; r++){
+        var way = plan[r]; T.old(way === 'old'); pill.textContent = 'ทดสอบการปัด ' + (r + 1) + '/' + plan.length + ' — อย่าแตะจอ'; await wait(600);
+        for(var i = 0; i < (quick ? 2 : 4); i++){ var x = await swipe(i % 2 ? 1 : -1, i % 2 ? 'home' : 'history', way === 'calm'); go(); if(x) ways[way].push(x); }
       }
     }
     function avg(l, k){ return Math.round(l.reduce(function(a, x){ return a + x[k]; }, 0) / l.length); }
@@ -24108,8 +24111,9 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
       var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       h += '<table>' + row(['อยู่นิ่ง ๆ', 'fps', 'ช้า', 'ค้าง']) + steps.map(function(x){ return row([x.n, x.fps.toFixed(0), x.late + '/' + x.of, Math.round(x.hold) + 'ms']); }).join('') + '</table>';
       if(steps.length === STEPS.length) h += '<div>ระยะเฟรม ปกติ: ' + hist(steps[0].g) + '<br>จอเปล่า: ' + hist(steps[steps.length - 1].g) + '</div>';
-      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (ช้าสุด ms)', 'เริ่ม', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'first'), avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>' +
-        '<div>แบบใหม่ช้าที่ (ms จากเริ่มปัด ปล่อยนิ้วที่ 300) ' + ['history', 'home'].map(function(id){ var a = []; ways.now.forEach(function(x){ if(x.to === id) a = a.concat(x.at); }); return (id === 'home' ? '→หน้าหลัก: ' : '→ย้อนหลัง: ') + (a.sort(function(p, q){ return p - q; }).join(' ') || '–'); }).join(' · ') + '</div>';   // v484
+      var W = [['แบบเดิม', 'old'], ['ใหม่ ปัดติดกัน', 'now'], ['ใหม่ เว้น 2 วิ', 'calm']].filter(function(w){ return ways[w[1]].length; });
+      if(W.length) h += '<table>' + row(['ปัด (ช้าสุด ms)', 'เริ่ม', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + W.map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'first'), avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table><div>ช้าที่ (ms จากเริ่มปัด ปล่อยนิ้วที่ 300)' +
+        W.slice(1).map(function(w){ return '<br>' + w[0] + ' ' + ['history', 'home'].map(function(id){ var a = []; ways[w[1]].forEach(function(x){ if(x.to === id) a = a.concat(x.at); }); return (id === 'home' ? '→หน้าหลัก: ' : '→ย้อนหลัง: ') + (a.sort(function(p, q){ return p - q; }).join(' ') || '–'); }).join(' · '); }).join('') + '</div>';   // v484: when
       return h;
     }
     var err = '';
@@ -25700,6 +25704,8 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
 html.vt-ok:not(.sw-old) #app-shell .page:is(.active, .sw-warm, .sw-peek, .sw-out){ will-change:transform; }
 html.vt-ok:not(.sw-old) #app-shell .page.active{ transform:translate3d(0,0,0); }
 html.sw-old #app-shell .page.sw-warm{ opacity:.003 !important; }
+#app-shell .page:is(.sw-warm, .sw-peek) .progress-ring-fg{ transition:none !important; }          /* v485: see settle */
+#app-shell .page[data-sw-hold] .mc2-bar{ animation:none !important; transform:scaleY(0) !important; }   /* v485: see hold */
 /* v483: these four parts of Home ask for a layer of their own, and every card that lies over one then gets one too: 24 layers
    (the other pages: 1-2). Beside the screen those that are wholly off it lose their picture and were drawn again as Home
    came in. While it waits and slides Home is one picture; its parts get their layers back once it stands. */
@@ -25810,6 +25816,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     window.__rudyPerfKind = 'warm'; try { _renderPageContent(id); } catch(e){} window.__rudyPerfKind = '';   // (v415: named for the timing)
     clock(id);
     centre(el);                                                          // lays it out now, while idle
+    settle(el);                                                          // v485
     rests('hide', el);
     warmed[id] = { sig:sig(id), side:side };
   }
@@ -25867,7 +25874,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   function putBack(pg, k, at, saved){
     if(k && WARM[k.id] && warmable() && !pg.classList.contains('active')){
       pin(pg, at.left, at.top, at.width); pg.style.willChange = ''; away(pg, -heading);
-      pg.classList.add('sw-warm'); pg.classList.remove('sw-out'); warmed[k.id] = { sig:k.sig, side:-heading };
+      pg.classList.add('sw-warm'); pg.classList.remove('sw-out'); warmed[k.id] = { sig:k.sig, side:-heading }; settle(pg);
       rests('tuck', pg); return;
     }
     pg.classList.remove('sw-out', 'sw-flex'); pg.style.removeProperty('--sw-mh');
@@ -25876,7 +25883,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   // the next / previous tab's page, built now and placed beside the finger
   function peekHide(s){
     if(!(s && s.peek)) return;
-    if(GROW.length) growCharts();                                        // v411: a held chart is shown again as it was
+    growCharts();                                                        // v411: a held chart is shown again as it was
     var el = s.peek, id = s.peekId, side = s.side;
     s.peek = null; s.peekId = ''; s.peekFit = 0;
     if(WARM[id] && warmable() && !el.classList.contains('active')){   // v407: keep it built, back off screen
@@ -25889,15 +25896,28 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   // (CSS), numbers rolling to their value from what was last on screen (Numbers' tiles from 0, Home's only if
   // changed), and the charts growing.
   var ROLL = new Map(), an0 = window.animateNumber;    // element → a number roll made while its page was hidden
+  var holding = false, HELD = [];                                          // v485: see hold
+  function number(n, v, x){                                                // as animateNumber writes its last value
+    if(x.decimals === 'hm'){ var h = fmtHM(v * 60); n.dataset.hmVal = String(v); if(n.innerHTML !== h) n.innerHTML = h; return; }
+    var t = (x.decimals > 0 ? v.toFixed(x.decimals) : Math.round(v)) + (x.suffix || ''); if(n.textContent !== t) n.textContent = t;
+  }
+  // v485: a page built out of sight has its opening animations and transitions behind it, too
+  function settle(el){ try { if(window.rudyRest && rudyRest.fresh) rudyRest.fresh(el); el.getAnimations({ subtree:true }).forEach(function(a){ var e = a.effect && a.effect.getComputedTiming().endTime; if(e > 0 && e < 1e6 && a.playState !== 'finished') a.finish(); }); } catch(e){} }
   try {
     if(typeof an0 === 'function') window.animateNumber = function(n, target, duration, decimals, suffix){
       try {
         var pg = n && n.closest ? n.closest('.page') : null;
-        if(pg && pg.classList.contains('sw-warm')){
+        if(pg && (holding || pg.classList.contains('sw-warm'))){
           var r = ROLL.get(n), from = (decimals === 'hm' ? parseFloat(n.dataset.hmVal) : parseFloat(n.textContent)) || 0;
-          ROLL.set(n, { from:r ? r.from : from, target:target, duration:duration, decimals:decimals, suffix:suffix, t:performance.now() });
+          var x = { from:r ? r.from : from, target:target, duration:duration, decimals:decimals, suffix:suffix, t:performance.now() };
+          ROLL.set(n, x);
           if(ROLL.size > 24) ROLL.forEach(function(v, k){ if(!k.isConnected) ROLL.delete(k); });
-        } else if(n) ROLL.delete(n);
+          // v485: the value at once: nobody sees it roll, yet it was written on every frame for 0.7 s — on the owner's phone in
+          // the middle of the next swipe. (Once more a second later: a roll begun while the page was on screen may still end.)
+          number(n, target, x); setTimeout(function(){ if(ROLL.get(n) === x && n.isConnected) number(n, target, x); }, 1000);
+          return;
+        }
+        if(n) ROLL.delete(n);
       } catch(e){}
       return an0.apply(this, arguments);
     };
@@ -25909,6 +25929,31 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   function replayIn(el){
     var r0 = performance.now(); try { replayIn0(el); } finally { if(window.rudyPerfAcc) rudyPerfAcc('replay', performance.now() - r0); }   // v415
   }
+  // v485: a page that is swiped in comes as it is — on the owner's phone the icon and History's day bars, started as the finger
+  // moved, were over just as the page landed, and Safari then drew the page again. What rolls or grows (numbers, day
+  // bars, charts) starts once the page stands (growCharts); the 3D icon simply comes with its page.
+  // … and what still opens on a page that is dragged away again waits: it is over once that page is put away, or goes on
+  function pause(pg){
+    try { return pg.getAnimations({ subtree:true }).filter(function(a){ var e = a.effect && a.effect.getComputedTiming().endTime; if(!(a.playState === 'running' && e > 0 && e < 1e6)) return false; a.pause(); return true; }); } catch(e){ return []; }
+  }
+  function goOn(l){ (l || []).forEach(function(a){ try { if(a.playState === 'paused') a.play(); } catch(e){} }); }
+  function hold(el){
+    try {
+      if(el.querySelector('.mc2-bar')) el.setAttribute('data-sw-hold', '');
+      ROLL.forEach(function(r, n){
+        if(!n.isConnected){ ROLL.delete(n); return; }
+        if(!el.contains(n)) return;
+        ROLL.delete(n); if(!(Math.abs(r.target - r.from) > 1e-6)) return;
+        number(n, r.from, r); HELD.push([n, r]);
+      });
+      if(window.Chart && Chart.getChart) Array.prototype.forEach.call(el.querySelectorAll('canvas'), function(c){ if(Chart.getChart(c)){ c.style.visibility = 'hidden'; if(GROW.indexOf(c) < 0) GROW.push(c); } });
+    } catch(e){}
+  }
+  function release(){
+    var l = HELD; HELD = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sw-hold]'), function(p){ p.removeAttribute('data-sw-hold'); if(!p.classList.contains('active')) settle(p); });
+    l.forEach(function(x){ var n = x[0], r = x[1], pg = n.isConnected && n.closest('.page'); if(!pg) return; if(pg.classList.contains('active')) window.animateNumber(n, r.target, r.duration, r.decimals, r.suffix); else number(n, r.target, r); });
+  }
   function replayIn0(el){
     replayCss(el);
     var now = performance.now();
@@ -25916,7 +25961,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       if(!n.isConnected){ ROLL.delete(n); return; }
       if(!el.contains(n)) return;
       ROLL.delete(n);
-      if(now - r.t < (r.duration || 700) + 60 || !(Math.abs(r.target - r.from) > 1e-6)) return;   // still rolling, or nothing to roll
+      if(!(Math.abs(r.target - r.from) > 1e-6)) return;                    // nothing to roll
       try {
         var sx = r.suffix || '';
         if(r.decimals === 'hm'){ n.dataset.hmVal = String(r.from); n.innerHTML = fmtHM(r.from * 60); }
@@ -25930,6 +25975,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
   }
   var GROW = [];
   function growCharts(){   // grow the held charts of the page now active; any other held chart is just shown again
+    release();
     var list = GROW, g0 = performance.now(); GROW = [];
     list.forEach(function(c){
       c.style.visibility = '';
@@ -25939,7 +25985,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     if(list.length && window.rudyPerfAcc) rudyPerfAcc('charts', performance.now() - g0);   // v415
   }
   function growSoon(){   // after the landing slide has started, as the stats page schedules its own charts
-    if(!GROW.length) return;
+    if(!GROW.length && !HELD.length && !document.querySelector('[data-sw-hold]')) return;
     var done = false, go = function(){ if(done) return; if(busy){ setTimeout(go, 50); return; } done = true; growCharts(); };   // v479: not while the page still slides
     requestAnimationFrame(function(){ setTimeout(go, 0); }); setTimeout(go, 400);
   }
@@ -25970,8 +26016,8 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     delete warmed[id];
     pin(el, s.left0, s.top0, s.w0); el.style.transform = tf(s.x + side * s.W); el.style.willChange = 'transform';
     el.classList.add('sw-peek'); el.classList.remove('sw-warm'); rests('show', el);
-    if(!ready){ try { _renderPageContent(id); } catch(e){} clock(id); if(was) replayCss(el); }
-    else replayIn(el);                                                   // v411
+    if(!ready){ holding = true; try { _renderPageContent(id); } catch(e){} finally { holding = false; } clock(id); settle(el); }
+    hold(el);                                                            // v411, v485
     s.peek = el; s.peekId = id; s.peekFit = centre(el); s.peekSig = key;
     if(window.rudyPerfNote) rudyPerfNote('build', performance.now() - b0);   // v406: render + layout of the page beside the finger
     if(ready && window.rudyPerfNote) rudyPerfNote('ready', 1);             // v407: it was built ahead
@@ -25987,7 +26033,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     try { if(typeof haptic === 'function') haptic('light'); } catch(e){}
     return true;
   }
-  function letGo(){ if(st){ peekHide(st); if(st.lock){ clear(st.pg); glide('settle'); } } st = null; }   // a second finger mid-drag: let go of it all
+  function letGo(){ if(st){ goOn(st.wait); peekHide(st); if(st.lock){ clear(st.pg); glide('settle'); } } st = null; }   // a second finger mid-drag: let go of it all
   // v479: a page sliding in or out does not take touches (a tap there must not press a button or move the check-in slider);
   // a press the app makes itself (el.click(), not trusted) goes through, as it always did
   function shut(e){
@@ -26033,7 +26079,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
         st.lock = 'h'; st.list = list; st.i = i; st.W = window.innerWidth || 390; st.pg.style.willChange = 'transform';
         st.left0 = r.left; st.top0 = r.top + (document.body.scrollTop || 0); st.w0 = r.width;   // where a page opened at the top sits
         st.canPeek = !reduce && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function';
-        if(window.rudyBusy) rudyBusy(300); rests('still');
+        if(window.rudyBusy) rudyBusy(300); rests('still'); st.wait = pause(st.pg);
         if(window.rudyPerfMark) rudyPerfMark('swipe');                   // v406: on-phone timing (Settings → สถานะระบบ), before the page beside the finger is built
       } else { st = null; return; }                                      // vertical: leave it to the page
     }
@@ -26053,6 +26099,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     var go = !cancel && !!next && ((Math.abs(dx) > W * 0.28 && along > -0.2) || (Math.abs(dx) > 30 && along > 0.35));
     if(raf){ cancelAnimationFrame(raf); raf = 0; }
     if(!go){
+      goOn(s.wait);
       if(window.rudyBusy) rudyBusy(260);                                 // v400: through the spring back
       glide('settle');
       var pk = s.peek, pkTo = s.side * W;
@@ -26307,7 +26354,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
         if(!twin(a)) a.play();
       } catch(e){}
     }
-    function still(){ if(!stopped.length) stopped = document.getAnimations().filter(halt); if(!st) st = setTimeout(over, 120); }
+    function still(){ stopped = stopped.concat(document.getAnimations().filter(halt)); if(!st) st = setTimeout(over, 120); }
     function over(){
       st = 0;
       var left = (window.__rudyBusyUntil || 0) - performance.now();
@@ -26323,7 +26370,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     function hide(pg){ fresh(pg); if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(endless(a)) off(pg, a); }); }
     function tuck(pg){ if(!st) hide(pg); }                 // just hidden: while a rest is on, over() keeps its animations stopped
     function show(pg){ var l = HID.get(pg); if(!l) return; HID.delete(pg); if(st) stopped = stopped.concat(l); else l.forEach(resume); }
-    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; },
+    window.rudyRest = { fresh:fresh, now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; },
       strip:function(){                                      // v482, for the test on the phone: every endless animation off; returns what starts them again
         var l = document.getAnimations().filter(function(a){ try { return a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity; } catch(e){ return false; } });
         l.forEach(function(a){ a.cancel(); OFF.add(a); }); return function(){ l.forEach(resume); };
@@ -27152,7 +27199,7 @@ body.dark #late-stack > div{ background:rgba(44,44,54,.62) !important; border-co
     function check(){ raf = 0; set(scroller().scrollTop > thr); }
     document.addEventListener('scroll', function(){ if(!raf) raf = requestAnimationFrame(check); }, { passive:true, capture:true });
     bar.addEventListener('click', function(){ try { scroller().scrollTo({ top:0, behavior:'smooth' }); } catch(e){ scroller().scrollTop = 0; } });
-    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(function(){ if(performance.now() < (window.__rudyBusyUntil || 0)) later(); else measure(); }, 60); }   // v484: not while a page moves
+    var mt = 0; function later(){ clearTimeout(mt); mt = setTimeout(function(){ if(performance.now() < (window.__rudyBusyUntil || 0) || (window.rudySwipeTry && rudySwipeTry.moving())) later(); else measure(); }, 60); }   // v484: not while a page moves
     var mo = new MutationObserver(function(list){ for(var i = 0; i < list.length; i++){ if(list[i].target.classList && list[i].target.classList.contains('active')){ set(false); later(); return; } } });
     Array.prototype.forEach.call(document.querySelectorAll('#app-shell .page'), function(p){ mo.observe(p, { attributes:true, attributeFilter:['class'] }); });
     window.addEventListener('resize', later);
