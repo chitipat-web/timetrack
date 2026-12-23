@@ -13,7 +13,9 @@ const TEAM = Object.assign({}, ADMIN, { teamLook: undefined });          // the 
 const SKY = { rudy_team_look: 'sky', tt_ui: 'corp', rudy_ios: '0' };
 const now = new Date(), YM = now.toISOString().slice(0, 7);
 const RECS = monthRecords('a1', YM, Math.max(1, now.getDate() - 1), [['06:02', '17:30']]);
-const open = (b, o) => openApp(b, Object.assign({ user: TEAM, employees: [TEAM, WORKER, WORKER2], records: RECS, storage: SKY, settle: 1500 }, o));
+// what the app does once a minute can be done at will: __min
+const EVERY_MIN = () => { const real = window.setInterval; window.__min = []; window.setInterval = function (f, ms) { if (ms === 60000) window.__min.push(f); return real.apply(this, arguments); }; };
+const open = (b, o) => openApp(b, Object.assign({ user: TEAM, employees: [TEAM, WORKER, WORKER2], records: RECS, storage: SKY, settle: 1500, init: EVERY_MIN }, o));
 const DECOR = /^(wg|pl|slideArrow|hqColon|hwcGlow|haStreak|fillSheen|btnShine|blobFloat|livePulse|rg|aiFabBob|aiOrbWiggle|esFloat)/;
 const active = p => p.evaluate(() => document.querySelector('#app-shell .page.active').id.slice(5));
 const decor = (p, where) => p.evaluate(({ re, where }) => document.getAnimations().filter(a => a.playState === 'running' && new RegExp(re).test(a.animationName || '') && a.effect.getComputedTiming().iterations === Infinity &&
@@ -246,6 +248,10 @@ let b;
   const fps = await p.evaluate(() => ({ t: document.getElementById('fps-out').innerText, sky: !!rudySkyInfo(), hold: window.__skyHold }));
   ok(/fps/.test(fps.t) && /หยุดตุ๊กตาและไอคอน: \d+ fps|หยุดท้องฟ้า ตุ๊กตา และไอคอน: \d+ fps/.test(fps.t) && (!fps.sky || /หยุดท้องฟ้า: \d+ fps/.test(fps.t)) && !fps.hold, 'normal, with the sky held, with everything held ' + JSON.stringify(fps.t.slice(0, 200)));
   ok(new RegExp('แอพ ' + V).test(fps.t) && /เตรียมไว้แล้ว/.test(fps.t) && /ตอนลาก|ตอนเลื่อนเข้าที่|หลังเข้าที่/.test(fps.t), 'the app version, ready pages and the moment are in the list');
+  await p.waitForFunction(() => document.querySelector('#page-home.sw-warm'), null, { timeout: 20000 }); await p.waitForTimeout(700);
+  const ring = await p.evaluate(() => { const f = window.__min.filter(f => /countdown-update/.test(String(f))), old = document.querySelector('#hw-countdown .hwc-ring'); f.forEach(f => f()); const now = document.querySelector('#hw-countdown .hwc-ring'); return [f.length, now !== old, now.className, !!now.closest('.sw-warm')]; });
+  ok(ring[0] === 1 && ring[1] && /ot/.test(ring[2]) && ring[3] && !(await decor(p, '.page:not(.active)')).length, 'a minute passes, the overtime ring on the hidden Home is drawn anew: it does not glow there either ' + JSON.stringify([ring, await decor(p, '.page:not(.active)')]));
+
   section('ทดสอบละเอียด takes the app apart and puts it back');
   const state = () => p.evaluate(() => JSON.stringify({ html: document.documentElement.className, body: document.body.className, act: document.querySelector('.page.active').id, on: [window.__skyHold, window.__smoothTest, window.__swNone, window.__swOld].some(Boolean), left: document.querySelectorAll('#pt-cover, #pt-pill').length, log: localStorage.getItem('tt_perf_log'), nav: getComputedStyle(document.getElementById('main-nav')).display, robot: getComputedStyle(document.getElementById('ai-fab')).display }));
   const moves = () => p.evaluate(() => document.getAnimations().filter(a => { try { return a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity && !a.effect.target.closest('.sw-warm, #sky-scene, #remind-banner'); } catch (e) { return false; } }).map(a => a.animationName).sort());   // (the sky's birds and the "don't forget to check out" notice, 10 s, come and go)

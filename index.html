@@ -15087,7 +15087,11 @@ if('serviceWorker' in navigator) {
   let _hwInterval = null;
   function startWidgetUpdates(){
     if(_hwInterval) clearInterval(_hwInterval);
-    _hwInterval = setInterval(() => { hwSafe('countdown-update', renderCountdown); }, 60000);
+    _hwInterval = setInterval(() => {
+      hwSafe('countdown-update', renderCountdown);
+      // v484: on a Home kept ready beside the screen the new ring's glow rests at once, like the rest of that page
+      const h = document.getElementById('page-home'); if(h && h.classList.contains('sw-warm') && window.rudyRest) window.rudyRest.hide(h);
+    }, 60000);
   }
 
   function initWidgets(){
