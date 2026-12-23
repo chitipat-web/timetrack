@@ -1,12 +1,12 @@
 // =============================================================
-// RUDY · Service Worker v485
-// Cache: rudy-static-v485, firebase-v485
-// Build: 2026-12-23 · v485 — ปัดหน้า: แท่งกราฟและตัวเลขเริ่มหลังหน้าหยุด หน้าที่ซ่อนไม่นับเลข + ทดสอบละเอียดแยกปัดติดกัน/เว้น 2 วิ
+// RUDY · Service Worker v486
+// Cache: rudy-static-v486, firebase-v486
+// Build: 2026-12-23 · v486 — ปัดเข้าหน้าหลัก: หน้าปัดเข็มเป็นภาพเดียวกับหน้า เข็มพักตอนเลื่อน หน้าที่รอสูงแค่หนึ่งจอ
 // =============================================================
 
-const STATIC_CACHE  = 'rudy-static-v485';
-const FIREBASE_CACHE = 'firebase-v485';
-const RUNTIME_CACHE = 'rudy-runtime-v485';
+const STATIC_CACHE  = 'rudy-static-v486';
+const FIREBASE_CACHE = 'firebase-v486';
+const RUNTIME_CACHE = 'rudy-runtime-v486';
 const NAV_WAIT_MS = 3000;   // v453: how long an open waits for the network before using the saved page (see STEP 4)
 
 // Files to precache (small static assets only — NEVER cache index.html aggressively)
@@ -68,14 +68,14 @@ function shouldBypass(url) {
 // INSTALL — Precache static assets, skipWaiting immediately
 // =============================================================
 self.addEventListener('install', (event) => {
-  console.log('[SW v485] Installing...');
+  console.log('[SW v486] Installing...');
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => {
         return cache.addAll(PRECACHE_URLS).catch(err => {
-          console.warn('[SW v485] Precache partial fail (ok):', err);
+          console.warn('[SW v486] Precache partial fail (ok):', err);
         }).then(() => cache.addAll(SFX_URLS).catch(err => {
-          console.warn('[SW v485] Sound precache failed (ok):', err);
+          console.warn('[SW v486] Sound precache failed (ok):', err);
         }));
       })
       .then(() => self.skipWaiting())
@@ -86,7 +86,7 @@ self.addEventListener('install', (event) => {
 // ACTIVATE — Clear old caches, claim clients
 // =============================================================
 self.addEventListener('activate', (event) => {
-  console.log('[SW v485] Activating...');
+  console.log('[SW v486] Activating...');
   event.waitUntil(
     Promise.all([
       caches.keys().then((names) => {
@@ -95,7 +95,7 @@ self.addEventListener('activate', (event) => {
             // v429: keep the baked 3D icons across updates — the page checks their signature (bake code) and re-bakes only when it changed
             .filter((name) => name !== STATIC_CACHE && name !== FIREBASE_CACHE && name !== RUNTIME_CACHE && name !== 'rudy-icons')
             .map((name) => {
-              console.log('[SW v485] Deleting old cache:', name);
+              console.log('[SW v486] Deleting old cache:', name);
               return caches.delete(name);
             })
         );
@@ -266,7 +266,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (event.data.type === 'GET_VERSION') {
-    if (event.ports[0]) event.ports[0].postMessage({ version: 'v485' });
+    if (event.ports[0]) event.ports[0].postMessage({ version: 'v486' });
     return;
   }
 });
@@ -289,7 +289,7 @@ self.addEventListener('push', (event) => {
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (e) {
-    console.warn('[SW v485] Push parse fail:', e);
+    console.warn('[SW v486] Push parse fail:', e);
   }
 });
 
@@ -309,4 +309,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-console.log('[SW v485] Loaded — AI quota-friendly retry');
+console.log('[SW v486] Loaded — AI quota-friendly retry');

@@ -163,7 +163,7 @@ let b;
   section('the home clock rests while nobody can read it');
   await tap('team'); await still(); await p.waitForFunction(() => document.querySelector('#page-home.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(1200);
   const clk = await p.evaluate(async () => { const n = []; const o = new MutationObserver(l => l.forEach(m => n.push(m.type + ' ' + (m.target.id || m.target.className || m.target.parentNode.id || m.target.parentNode.className)))); o.observe(document.getElementById('clock-hero'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['transform'] }); await new Promise(r => setTimeout(r, 2600)); o.disconnect(); return n; });
-  ok(clk.length < 6, 'kept ready beside the screen it is not written every second (at most once, when the page is made ready again for a new minute) ' + JSON.stringify(clk));
+  ok(clk.length < 13, 'kept ready beside the screen it is not written every second (every 5 s, or when the page is made ready again for a new minute) ' + JSON.stringify(clk));
   const wall = () => p.evaluate(() => { const n = _ilWall(), t = document.getElementById('hq-digital').textContent.replace(/\s/g, ''), s = t.split(':').reduce((a, x) => a * 60 + +x, 0), w = n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds(); return [t, Math.abs(w - s)]; });
   await tap('home'); await still(); const w1 = await wall(); ok(w1[1] <= 1, 'as Home stands it is right ' + JSON.stringify(w1)); await p.waitForTimeout(2500); const w2 = await wall(); ok(w2[1] <= 1 && w2[0] !== w1[0], 'and goes on ' + JSON.stringify(w2));
 
@@ -260,6 +260,24 @@ let b;
     }
     ok(area.slice().sort((a, b) => a - b)[1] < 1.5, 'WebKit paints next to nothing while the finger drags (screens, three swipes) ' + JSON.stringify(area));
   }
+
+  section('the analog clock does not hold up the way to Home');
+  await tap('home'); await still(); await p.evaluate(() => _applyRemoteToLocal('tt_clock_face', 'analog')); await p.waitForFunction(() => { const s = window.rudyDialBake && rudyDialBake.state(); return s && s.baked && !s.busy; }, null, { timeout: 20000 });
+  ok(await p.evaluate(() => { const i = document.querySelector('#clock-analog > .lw2-bake'); return i.tagName === 'IMG' && i.naturalWidth > 200 && !document.querySelector('#clock-hero canvas'); }), 'the dial behind the hands is a picture, not a canvas (always a layer of its own)');
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('#clock-analog > svg.clock-svg')).willChange) === 'transform', 'the hands have a layer while Home is on the screen');
+  await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home'), null, { timeout: 20000 }); await p.waitForTimeout(1500);
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('#clock-analog > svg.clock-svg')).willChange) === 'auto', '… and none while it waits');
+  const any = await p.evaluate(() => [!!document.querySelector('#page-home .rec-now'), document.getAnimations().filter(a => { try { return a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity && a.effect.target.closest('.sw-warm'); } catch (e) { return false; } }).map(a => a.animationName)]);
+  ok(any[0] && !any[1].length, 'somebody is at work: no endless animation of any name runs on a waiting page, not the green dot of today\'s list either ' + JSON.stringify(any));
+  if (ses) {
+    await ses.send('DOM.getDocument', {}); await ses.send('LayerTree.enable', {}); const doc = await ses.send('Runtime.evaluate', { expression: 'document.documentElement' }), root = (await ses.send('DOM.requestNode', { objectId: doc.result.objectId })).nodeId;
+    const big = [], { layers } = await ses.send('LayerTree.layersForNode', { nodeId: root });
+    for (const l of layers) { try { const n = await ses.send('DOM.resolveNode', { nodeId: l.nodeId }), v = (await ses.send('Runtime.callFunctionOn', { objectId: n.object.objectId, functionDeclaration: 'function(){return this.closest && this.closest("#page-home") ? this.id || String(this.className.baseVal || this.className) : ""}', returnByValue: true })).result.value; if (v && l.memory > 20000) big.push(v + ' ' + Math.round(l.memory / 1024) + 'K'); } catch (e) {} }
+    ok(big.length === 1 && /^page-home/.test(big[0]), 'WebKit keeps the waiting Home as one picture ' + JSON.stringify(big));
+  }
+  const hands = await p.evaluate(async () => { const s = document.getElementById('clock-hand-sec'), T = rudySwipeTry, t0 = performance.now(); let n = 0; const mo = new MutationObserver(l => { if (!(T.stood() > t0)) n += l.length; }); mo.observe(s, { attributes: true }); T.down(90, 300); await new Promise(ok => (function step() { const k = Math.min(1, (performance.now() - t0) / 400); T.move(90 + 200 * k, 300); k < 1 ? requestAnimationFrame(step) : ok(); })()); T.up(); while (T.moving()) await new Promise(r => setTimeout(r, 4)); await new Promise(r => setTimeout(r, 900)); mo.disconnect(); const a = +s.getAttribute('transform').match(/rotate\(([\d.]+)/)[1] / 6, w = _ilWall(), d = Math.abs(a - w.getSeconds() - w.getMilliseconds() / 1000); return [n, +Math.min(d, 60 - d).toFixed(1)]; });
+  ok(hands[0] === 0 && hands[1] < 2.5, 'the hands stand still while Home comes in, and are right once it stands ' + JSON.stringify(hands));
+  await p.evaluate(() => _applyRemoteToLocal('tt_clock_face', 'digital')); await p.waitForTimeout(500);
 
   section('วัดความลื่น says what costs the frames');
   await p.evaluate(() => { showPage('settings'); }); await still(); await p.waitForTimeout(300); await p.evaluate(() => onMeasureFps());

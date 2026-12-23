@@ -4919,7 +4919,15 @@ function startClock(){
   // v483: not while a page moves, and not on a Home kept ready beside the screen: each second painted that part of the page
   // again. The swipe code sets it right whenever it makes Home ready (which it does again when the minute has changed) and
   // once Home stands (rudyClockNow): only the seconds wait, and only while it slides in.
-  function resting(){ const h=document.getElementById('page-home'); return (h && h.classList.contains('sw-warm')) || performance.now() < (window.__rudyBusyUntil||0); }
+  function moving(){ return performance.now() < (window.__rudyBusyUntil||0) || !!(window.rudySwipeTry && rudySwipeTry.moving()); }
+  // v486: every 5 s beside the screen, so that the hands and the seconds hardly jump as Home stands
+  let _besideAt = 0;
+  function resting(){
+    if(moving()) return true;
+    const h=document.getElementById('page-home'); if(!h || !h.classList.contains('sw-warm')) return false;
+    if(performance.now() - _besideAt < 4900) return true;
+    _besideAt = performance.now(); return false;
+  }
   window.rudyClockNow = () => tick(true);
   function tick(now){
     if(now!==true && resting()) return;
@@ -4992,7 +5000,7 @@ function startClock(){
     _swRaf = 0;
     if(_anaVis === false) return;                    // the observer starts it again
     _swRaf = requestAnimationFrame(sweep);
-    if(ts - _swAt < 30) return;
+    if(ts - _swAt < 30 || moving()) return;          // v486: moving: not while a page moves (it began as the dial came into sight, in the middle of a swipe)
     _swAt = ts;
     try{
       const hS = document.getElementById('clock-hand-sec');
@@ -10917,7 +10925,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v485';
+const APP_VERSION = 'v486';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -22425,8 +22433,10 @@ html body.corp .clock-svg.lw2:not(#_){ filter:drop-shadow(0 4px 10px rgba(0,0,0,
 </script>
 <style id="dial-bake-v417">
 /* v417: the analog dial's fixed parts are drawn once into a picture behind it (script below) */
-.clock-analog > canvas.lw2-bake{ position:absolute; pointer-events:none; }
-.clock-analog > svg.clock-svg.lw2-baked{ position:relative; }
+.clock-analog > .lw2-bake{ position:absolute; max-width:none; pointer-events:none; }
+/* v486: the picture is an image, not a canvas: a canvas is always a layer of its own, and the hands over it another. The
+   hands ask for theirs (they are drawn 30 times a second) while Home stands; Home beside the screen is one picture. */
+.clock-analog > svg.clock-svg.lw2-baked{ position:relative; will-change:transform; }
 .clock-svg.lw2.lw2-baked .lw2-bk{ visibility:hidden; }
 html body .clock-svg.lw2.lw2-baked:not(#_), html body.corp .clock-svg.lw2.lw2-baked:not(#_){ filter:none !important; }
 </style>
@@ -22499,7 +22509,8 @@ html body .clock-svg.lw2.lw2-baked:not(#_), html body.corp .clock-svg.lw2.lw2-ba
         });
       } catch(e){ done(false); }
     }
-    function unbake(){ var o = st.svg; if(o) o.classList.remove('lw2-baked'); if(st.canvas && st.canvas.parentNode) st.canvas.parentNode.removeChild(st.canvas); st.canvas = null; st.sig = ''; }
+    function unbake(){ var o = st.svg; if(o) o.classList.remove('lw2-baked'); drop(st.canvas); st.canvas = null; st.sig = ''; }
+    function drop(c){ if(!c) return; if(c.parentNode) c.parentNode.removeChild(c); if(c.src) try { URL.revokeObjectURL(c.src); } catch(e){} }
     function bake(){
       var e = els(), svg = e.svg;
       if(!svg || !e.box || !e.hero || !e.hero.classList.contains('hq-face-analog') || document.hidden) return;
@@ -22543,12 +22554,24 @@ html body .clock-svg.lw2.lw2-baked:not(#_), html body.corp .clock-svg.lw2.lw2-ba
           if(!sh.none){ x.shadowColor = sh.c; x.shadowOffsetX = sh.x * dpr; x.shadowOffsetY = sh.y * dpr; x.shadowBlur = sh.b * dpr; }
           x.drawImage(f, Math.round(M * dpr), Math.round(M * dpr));
           // swap in one go: the picture goes in behind, the same parts of the dial stop drawing
-          Array.prototype.forEach.call(svg.querySelectorAll('.lw2-bk'), function(n){ n.classList.remove('lw2-bk'); });
-          parts.forEach(function(p){ p.classList.add('lw2-bk'); });
-          if(st.canvas && st.canvas.parentNode) st.canvas.parentNode.removeChild(st.canvas);
-          svg.parentNode.insertBefore(c, svg); svg.classList.add('lw2-baked');
-          st.canvas = c; st.sig = sig;
-        } catch(err){ unbake(); }
+          var swap = function(pic){
+            st.busy = false; if(st.again){ st.again = false; soon(60); }
+            if(els().svg !== svg){ drop(pic); return; }
+            Array.prototype.forEach.call(svg.querySelectorAll('.lw2-bk'), function(n){ n.classList.remove('lw2-bk'); });
+            parts.forEach(function(p){ p.classList.add('lw2-bk'); });
+            drop(st.canvas);
+            svg.parentNode.insertBefore(pic, svg); svg.classList.add('lw2-baked');
+            st.canvas = pic; st.sig = sig;
+          };
+          if(!c.toBlob){ swap(c); return; }
+          st.busy = true;                                                // v486: the canvas as an image (see the style above); if that fails, the canvas itself
+          c.toBlob(function(b){
+            if(!b){ swap(c); return; }
+            var im = new Image(); im.decoding = 'sync'; im.alt = ''; im.className = c.className; im.setAttribute('aria-hidden', 'true'); im.style.cssText = c.style.cssText; im.draggable = false;
+            im.onload = function(){ swap(im); }; im.onerror = function(){ drop(im); swap(c); };
+            im.src = URL.createObjectURL(b);
+          });
+        } catch(err){ st.busy = false; unbake(); }
       });
     }
     function soon(ms){ clearTimeout(T); T = setTimeout(function(){
@@ -24108,7 +24131,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     function hist(g){ var m = {}; g.forEach(function(x){ var k = Math.round(x / 8.333); m[k] = (m[k] || 0) + 1; }); return Object.keys(m).sort(function(a, b){ return a - b; }).map(function(k){ return Math.round(k * 8.333) + 'ms×' + m[k]; }).join(' '); }
     function row(a){ return '<tr>' + a.map(function(x, i){ return '<td>' + x + '</td>'; }).join('') + '</tr>'; }
     function html(){
-      var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + (document.querySelector('#clock-hero.hq-face-analog') ? 'เข็ม' : 'ดิจิทัล') + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       h += '<table>' + row(['อยู่นิ่ง ๆ', 'fps', 'ช้า', 'ค้าง']) + steps.map(function(x){ return row([x.n, x.fps.toFixed(0), x.late + '/' + x.of, Math.round(x.hold) + 'ms']); }).join('') + '</table>';
       if(steps.length === STEPS.length) h += '<div>ระยะเฟรม ปกติ: ' + hist(steps[0].g) + '<br>จอเปล่า: ' + hist(steps[steps.length - 1].g) + '</div>';
       var W = [['แบบเดิม', 'old'], ['ใหม่ ปัดติดกัน', 'now'], ['ใหม่ เว้น 2 วิ', 'calm']].filter(function(w){ return ways[w[1]].length; });
@@ -25704,12 +25727,17 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
 html.vt-ok:not(.sw-old) #app-shell .page:is(.active, .sw-warm, .sw-peek, .sw-out){ will-change:transform; }
 html.vt-ok:not(.sw-old) #app-shell .page.active{ transform:translate3d(0,0,0); }
 html.sw-old #app-shell .page.sw-warm{ opacity:.003 !important; }
+/* v486: a page that waits or slides in is one screen high. A higher one (over 1280 px: Home, History) is kept in tiles by iOS,
+   and those past the first 256 px were painted only as they came near the screen: on the owner's phone every swipe to
+   Home had one late frame with 83 px of it showing. One screen is one picture, there from the start — and all that can
+   be seen: a page opens at its top. The rest comes back as it stands. */
+html:not(.sw-old) #app-shell .page:is(.sw-warm, .sw-peek){ max-height:100vh !important; max-height:100lvh !important; overflow:hidden !important; }
 #app-shell .page:is(.sw-warm, .sw-peek) .progress-ring-fg{ transition:none !important; }          /* v485: see settle */
 #app-shell .page[data-sw-hold] .mc2-bar{ animation:none !important; transform:scaleY(0) !important; }   /* v485: see hold */
 /* v483: these four parts of Home ask for a layer of their own, and every card that lies over one then gets one too: 24 layers
    (the other pages: 1-2). Beside the screen those that are wholly off it lose their picture and were drawn again as Home
    came in. While it waits and slides Home is one picture; its parts get their layers back once it stands. */
-html.vt-ok:not(.sw-old) #page-home:is(.sw-warm, .sw-peek) :is(#slide-fill, #slide-thumb, .place-ic svg),
+html.vt-ok:not(.sw-old) #page-home:is(.sw-warm, .sw-peek) :is(#slide-fill, #slide-thumb, .place-ic svg, svg.clock-svg),
 html.vt-ok:not(.sw-old) #page-home:is(.sw-warm, .sw-peek) :is(#btn-in, #btn-out)::after{ will-change:auto !important; }
 /* the test on the phone (Settings → สถานะระบบ → ทดสอบละเอียด) */
 html.pt-bars #main-nav, html.pt-bars #ios-nav, html.pt-bars #ai-fab, html.pt-bars #rb-mic, html.pt-bars #rb-bubble, html.pt-bars #ptr-indicator, html.pt-bars #late-stack,
@@ -26302,7 +26330,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     // are over — only once a style is asked for; until then an old one looked alive, was started again, and ran beside the new one.
     function fresh(t){ void getComputedStyle(t).animationName; }
     function twin(a){ var t = a.effect.target; return t.getAnimations({ subtree:true }).some(function(b){ return b !== a && b.animationName === a.animationName && b.effect && b.effect.target === t && b.effect.pseudoElement === a.effect.pseudoElement; }); }
-    var DECOR = /^(wg(Turn|Nudge|Hop|Dot|Coin)|pl(Sprout|Idle|Hop|Glow)|slideArrowPulse|hqColon|hwcGlow|haStreakFlame|fillSheen|btnShine|blobFloat[12]|livePulse|rg(Shadow|Float|Breathe)|aiFabBob|aiOrbWiggle|esFloat|sky(Fog|Drift|Spin|Twinkle)|ultraRays)$/;
+    var DECOR = /^(wg(Turn|Nudge|Hop|Dot|Coin)|pl(Sprout|Idle|Hop|Glow)|slideArrowPulse|hqColon|hwcGlow|haStreakFlame|fillSheen|btnShine|blobFloat[12]|livePulse|rg(Shadow|Float|Breathe)|recNow|islPulse|aiFabBob|aiOrbWiggle|esFloat|sky(Fog|Drift|Spin|Twinkle)|ultraRays)$/;
     function rest(){
       document.getAnimations().forEach(function(a){
         try {
