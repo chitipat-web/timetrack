@@ -11,6 +11,7 @@ const cloud = () => {
   const at = p => p.split('/').reduce((o, k) => (o && typeof o === 'object' && k in o ? o[k] : null), C.data);
   const put = (p, v) => { const k = p.split('/'), l = k.pop(); let o = C.data; k.forEach(x => { o = o[x] = o[x] && typeof o[x] === 'object' ? o[x] : {}; }); if (v === null) delete o[l]; else o[l] = clone(v); };
   const tell = p => C.subs.filter(s => p.startsWith(s.p) || s.p.startsWith(p)).forEach(s => { if (s.live) s.cb({ val: () => clone(at(s.p)) }); });
+  C.sent = () => C.writes.filter(w => /^(userdata|shared)\//.test(w[0])).length;      // values only: an error log (the 3D library, blocked here) is sent whenever it comes
   C.at = at; C.other = (p, v) => { put(p, v); tell(p); };      // another device writes
   C.open = () => { C.hold = false; C.wait.splice(0).forEach(f => f()); };
   const later = f => { const go = () => setTimeout(f, 60); if (C.hold) C.wait.push(go); else go(); };
@@ -43,8 +44,8 @@ let b;
     ok(u.tt_goal_a1 === '180' && u.tt_notes_a1 === notes({ '2026-11-28': 'ฝนตก' }) && u.tt_clock_face === 'analog', 'the goal, a note and the clock face ' + JSON.stringify(u));
     ok(s.tt_work_start === '06:30' && s.tt_holidays === '{"2026-12-01":"x","2026-12-25":"หยุด"}', "the admin's work start and a holiday " + JSON.stringify(s));
     ok(!(await a.marks()).length, 'nothing is left waiting');
-    const n = await a.run(() => __C.writes.length); await a.run(() => { localStorage.setItem('tt_goal_a1', '180'); sessionStorage.setItem('tt_goal_a1', '1'); localStorage.setItem('rudy_x', '1'); localStorage.setItem('tt_photo_a_b', 'data:,x'); }); await sleep(700);
-    ok(await a.run(() => __C.writes.length) === n, 'the same value again, session storage, other values and photos send nothing');
+    const n = await a.run(() => __C.sent()); await a.run(() => { localStorage.setItem('tt_goal_a1', '180'); sessionStorage.setItem('tt_goal_a1', '1'); localStorage.setItem('rudy_x', '1'); localStorage.setItem('tt_photo_a_b', 'data:,x'); }); await sleep(700);
+    ok(await a.run(() => __C.sent()) === n, 'the same value again, session storage, other values and photos send nothing');
     await a.run(() => { resetPayCfg(); localStorage.setItem('tt_sal_cfg_a1', '{"v":2,"rate":40}'); }); await sleep(700); const had = await a.at('userdata/a1/tt_sal_cfg_a1');
     await a.run(() => resetPayCfg()); await sleep(700); await a.run(() => __C.other('userdata/a1/tt_dark', 'light')); await sleep(200);
     ok(had && await a.at('userdata/a1/tt_sal_cfg_a1') === null && await a.here('tt_sal_cfg_a1') === null, 'the pay formula put back to the standard one is taken out of the cloud, and does not come back');

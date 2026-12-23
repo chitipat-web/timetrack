@@ -63,6 +63,7 @@ let b;
   section('the numbers the AI reads are the app\'s own (an employee)');
   {
     const { ctx, p, errors } = await openApp(b, { user: WORKER, records: RECS, time: AT, storage: KEY, settle: 2500 });
+    await p.waitForFunction(() => { const t = (document.getElementById('ha-week-total') || {}).textContent, w = window.__wk || (window.__wk = {}); if (t !== w.t) { w.t = t; w.at = Date.now(); } return t && !/^0/.test(t.trim()) && Date.now() - w.at > 500; }, null, { timeout: 15000, polling: 100 });   // the total rolls up from 0
     const r = await p.evaluate(() => {
       const w = _ilWall();
       return { sys: _aiAskSys(false), now: w.getHours() * 60 + w.getMinutes(), week: (document.getElementById('ha-week-total') || {}).textContent || '',
