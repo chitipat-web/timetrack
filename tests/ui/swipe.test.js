@@ -203,6 +203,11 @@ let b;
   const V = await p.evaluate(() => APP_VERSION), log = await p.evaluate(() => rudyPerfLog().slice(0, 4));
   ok(log.length === 4 && log.map(e => e.from).join() === 'team,stats,history,home' && log.map(e => e.to).join() === 'more,team,stats,history' && log.every(e => (e.ready || /นาที$/.test(e.why)) && e.v === V && e.end > e.rel), 'the timing log has a line for each, every page was ready (or the minute had just changed: Home and Team show the time) ' + JSON.stringify(log.map(e => [e.from, e.to, e.ready, e.why])));
 
+  await p.waitForFunction(() => !rudySwipeTry.moving() && rudySwipeTry.ready('team'), null, { timeout: 20000 });
+  await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); rudySwipeTry.down(90, 300); for (const x of [110, 150, 190]) { rudySwipeTry.move(x, 300); await w(30); } await w(900); for (const x of [230, 280]) { rudySwipeTry.move(x, 300); await w(30); } rudySwipeTry.up(); }); await still(); await p.waitForTimeout(900);
+  const held = await p.evaluate(() => rudyPerfLog()[0]);
+  ok(held.from === 'more' && held.to === 'team' && held.end > held.rel && held.rel > 900, 'a finger that rests halfway: still one line, up to where the page lands ' + JSON.stringify([held.from, held.to, held.rel, held.end]));
+
   section('nothing is painted again to start a swipe');
   await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home') && rudySwipeTry.ready('stats'), null, { timeout: 20000 }); await p.waitForTimeout(600);
   const css = await p.evaluate(() => { const g = e => getComputedStyle(e), h = document.getElementById('page-home'), a = document.querySelector('.page.active'); return { on: [g(a).transform !== 'none', g(a).willChange], warm: [g(h).opacity, g(h).willChange], parts: [...h.querySelectorAll('#slide-fill, #slide-thumb, .place-ic svg')].map(e => g(e).willChange) }; });

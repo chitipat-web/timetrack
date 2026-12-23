@@ -24143,7 +24143,8 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     if(rec !== r) return;
     if(rec.prev) rec.g.push(now - rec.prev); else rec.first = now - rec.t0; rec.prev = now;
     if(document.hidden){ rec = null; return; }
-    if(now < (window.__rudyBusyUntil || 0) + 120 || rec.g.length < 3) requestAnimationFrame(tick.bind(null, r)); else finish();
+    var drag = r.k === 'swipe' && !r.end && window.rudySwipeTry && rudySwipeTry.moving();       // v483: the finger rests halfway: not over yet
+    if(drag || now < (window.__rudyBusyUntil || 0) + 120 || rec.g.length < 3) requestAnimationFrame(tick.bind(null, r)); else finish();
   }
   function ping(r){
     if(rec !== r) return; var now = performance.now();
