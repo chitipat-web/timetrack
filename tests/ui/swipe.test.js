@@ -109,29 +109,52 @@ let b;
     ok(g.grow.length && !g.grow.includes(true) && !g.hidden, `ตัวเลข: ${g.grow.length} charts grow after the slide, all shown`);
   }
   const still = () => p.waitForFunction(() => !document.querySelector('.sw-out, .sw-peek'));
-  const tidyPage = () => p.evaluate(() => { const a = document.querySelector('.page.active'); return [a.style.transform, a.style.position, a.style.zIndex, a.style.top, a.style.transformOrigin].join('') + [...document.querySelectorAll('.page:not(.active)')].filter(e => { const c = getComputedStyle(e); return c.display !== 'none' && c.opacity !== '0'; }).map(e => ' ' + e.id + ' shows'); });
+  const tidyPage = () => p.evaluate(() => { const a = document.querySelector('.page.active'); return [a.style.transform, a.style.position, a.style.zIndex, a.style.top, a.style.transformOrigin].join('') + [...document.querySelectorAll('.page:not(.active)')].filter(e => { const c = getComputedStyle(e); return c.display !== 'none' && !(e.classList.contains('sw-warm') && +c.opacity <= .003); }).map(e => ' ' + e.id + ' shows'); });
   const tap = id => p.evaluate(id => document.querySelector(`.nav-btn[data-page=${id}]`).click(), id);
 
   section('every tab is ready');
   await tap('home'); await still();
   const all = await p.waitForFunction(() => ['history', 'stats', 'team', 'more'].every(x => document.querySelector(`#page-${x}.sw-warm`)), null, { timeout: 15000 }).then(() => true, () => false);
   ok(all, 'on home all four other tabs are kept ready off screen');
-  ok(await p.evaluate(() => [...document.querySelectorAll('.sw-warm')].every(e => { const q = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '0' && (q.left >= innerWidth || q.right <= 0); }) && document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth), 'none of them can be seen, and the page does not scroll sideways');
+  ok(await p.evaluate(() => [...document.querySelectorAll('.sw-warm')].every(e => { const q = e.getBoundingClientRect(); return +getComputedStyle(e).opacity <= .003 && (q.left === innerWidth - 1 || q.right === 1); }) && document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth), 'one pixel of each lies at the screen\'s edge (Safari keeps it drawn), all but invisible, and the page does not scroll sideways');
 
   section('a tap moves the pages themselves');
   await p.evaluate(() => { window.__vt = 0; const v = document.startViewTransition; if (v) document.startViewTransition = function () { window.__vt++; return v.apply(this, arguments); }; window.__built = []; const b = window._renderPageContent; window._renderPageContent = function (id) { window.__built.push(id); return b.apply(this, arguments); }; localStorage.removeItem('tt_perf_log'); });
   await tap('team');
-  const mv = await p.evaluate(() => ({ out: document.getElementById('page-home').classList.contains('sw-out'), run: document.getElementById('page-team').getAnimations().length, vt: window.__vt, built: window.__built.slice(), act: document.querySelector('.page.active').id }));
-  ok(mv.act === 'page-team' && mv.out && mv.run && !mv.vt && !mv.built.length, 'home slides out, ทีม comes in as it was kept, no picture of the pages is taken ' + JSON.stringify(mv));
-  await still(); await p.waitForTimeout(300);
+  const mv = await p.evaluate(() => ({ out: document.getElementById('page-home').classList.contains('sw-go'), lit: document.querySelector('.nav-btn.active').dataset.page, run: document.getElementById('page-team').getAnimations().length, vt: window.__vt, built: window.__built.slice(), act: document.querySelector('.page.active').id }));
+  ok(mv.act === 'page-home' && mv.lit === 'team' && mv.out && mv.run && !mv.vt && !mv.built.length, 'home slides out, ทีม comes in as it was kept, no picture of the pages is taken ' + JSON.stringify(mv));
+  await still(); ok(await active(p) === 'team', 'once they stand, ทีม is the page'); await p.waitForTimeout(300);
   ok(await tidyPage() === '', 'nothing of the slide is left on the pages ' + JSON.stringify(await tidyPage()));
   ok(await p.evaluate(() => document.querySelector('#page-home').classList.contains('sw-warm')), 'home goes straight back to the ready ones');
   await tap('more'); await tap('history'); await tap('stats');
-  ok(await active(p) === 'stats', 'three quick taps: the last one counts'); await still(); await p.waitForTimeout(500);
+  await still(); ok(await active(p) === 'stats', 'three quick taps: the last one counts'); await p.waitForTimeout(500);
   ok(await active(p) === 'stats' && await tidyPage() === '', 'and nothing is left over ' + JSON.stringify(await tidyPage()));
+  await tap('home'); await still(); await p.waitForTimeout(500); await tap('team'); await p.waitForTimeout(60); await tap('home'); await still(); await p.waitForTimeout(500);
+  ok(await active(p) === 'home' && await p.evaluate(() => document.querySelector('.nav-btn.active').dataset.page) === 'home' && await tidyPage() === '', 'ทีม, then หน้าหลัก again before it has arrived: home');
+  await tap('stats'); await still(); await p.waitForTimeout(300);
   await p.evaluate(() => { document.body.scrollTop = 300; }); await p.waitForTimeout(250);
   await p.evaluate(() => showPage('settings')); await still(); await p.waitForTimeout(500);
   ok(await active(p) === 'settings' && await tidyPage() === '' && await p.evaluate(() => document.body.scrollTop) === 0, 'from a scrolled page to ตั้งค่า (not a tab): opens at its top');
+
+  await tap('home'); await still(); await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(300);
+  await p.evaluate(() => { window.__taps = []; }); await tap('history'); await p.waitForTimeout(60);
+  ok(await active(p) === 'home' && await p.evaluate(() => !!document.querySelector('#page-history.sw-peek')), 'ย้อนหลัง is still on its way in');
+  await p.mouse.click(300, 125);                   // a real press on it
+  ok(await active(p) === 'history' && (await p.evaluate(() => window.__taps)).join() === 'history', 'a press on it: it stands at once and takes the press'); await still(); await p.waitForTimeout(700);
+  const twice = () => p.evaluate(() => { const s = {}; return document.getAnimations().filter(a => a.animationName && a.playState !== 'finished').filter(a => { let t = a.effect.target; if (!t.__n) t.__n = Math.random(); const k = t.__n + a.animationName + (a.effect.pseudoElement || ''); return s[k] ? true : (s[k] = 1, false); }).map(a => a.animationName); });
+  await p.evaluate(() => showPage('settings')); await still(); await p.waitForTimeout(900);
+  ok(!(await decor(p, '.page:not(.active)')).length, 'nothing moves on the pages that are not seen ' + JSON.stringify(await decor(p, '.page:not(.active)')));
+  await tap('home'); await still(); await p.waitForTimeout(900);
+  ok((await decor(p, '.page.active')).length >= 3 && !(await twice()).length, 'back on home its decorations move, each once ' + JSON.stringify(await twice()));
+
+  if (process.env.RUDY_BROWSER !== 'webkit') {       // needs real touches
+    section('the ready pages at the edge of the screen do not get in the way');
+    await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(300);
+    const cdp = await p.context().newCDPSession(p), touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 500 }] }), W = await p.evaluate(() => innerWidth);
+    ok(await p.evaluate(w => !!document.elementFromPoint(w - 1, 500).closest('.sw-warm'), W), 'one lies under a finger on the last pixel');
+    await touch('touchStart', W - 1); for (let i = 1; i <= 12; i++) { await touch('touchMove', W - i * 16); await p.waitForTimeout(16); } await touch('touchEnd'); await still(); await p.waitForTimeout(700);
+    ok(await active(p) === 'history', 'a swipe that starts there works'); await tap('home'); await still(); await p.waitForTimeout(500);
+  }
 
   section('a page kept from before never shows old data');
   await tap('home'); await still(); await p.waitForTimeout(900); await tap('more'); await still(); await p.waitForTimeout(300);
@@ -143,6 +166,11 @@ let b;
   await tap('history'); await still(); await p.waitForTimeout(300); await p.evaluate(() => { document.querySelector('#page-history .page-title').click(); window.__built.length = 0; });   // on the page itself: a notice card can lie over its top
   await tap('home'); await still(); await p.waitForFunction(() => document.querySelector('#page-history.sw-warm'), null, { timeout: 15000 });
   ok(await p.evaluate(() => window.__built.includes('history')), 'a page something was pressed on is built again');
+
+  await tap('more'); await still(); await p.waitForFunction(() => document.querySelector('#page-home.sw-warm'), null, { timeout: 15000 }); await p.waitForTimeout(300);
+  await tap('home'); await p.waitForTimeout(80);
+  const midway = await p.evaluate(() => { const on = !!document.querySelector('#page-home.sw-peek'); records = records.map(r => r.id === 'new1' ? { ...r, checkIn: '03:22' } : r); return on; }); await still();
+  ok(midway && await p.evaluate(() => document.getElementById('page-home').textContent.includes('03:22')), 'data that comes in while it slides is on it when it stands'); await p.waitForTimeout(500);
 
   const built = async (id, change) => {              // is the ready copy of a page built again after a change made elsewhere?
     await tap('home'); await still(); await p.waitForFunction(x => document.querySelector(`#page-${x}.sw-warm`), id, { timeout: 15000 }); await p.waitForTimeout(1200);
@@ -159,8 +187,8 @@ let b;
 
   section('quick swipes all count');
   await tap('home'); await still(); await p.waitForFunction(() => ['history', 'stats', 'team', 'more'].every(x => document.querySelector(`#page-${x}.sw-warm`)), null, { timeout: 15000 }); await p.waitForTimeout(300);
-  const path = [];
-  for (let k = 0; k < 4; k++) { await drag(p, 340, 150); await finger(p, 'touchend', 150); path.push(await active(p)); await p.waitForTimeout(60); }   // the next finger is down long before the slide ends
+  const path = [], lit = () => p.evaluate(() => document.querySelector('.nav-btn.active').dataset.page);
+  for (let k = 0; k < 4; k++) { await drag(p, 340, 150); await finger(p, 'touchend', 150); path.push(await lit()); await p.waitForTimeout(60); }   // the next finger is down long before the slide ends
   ok(path.join() === 'history,stats,team,more', 'four swipes 60 ms apart: ' + path.join(' → ')); await still(); await p.waitForTimeout(700);
   ok(await active(p) === 'more' && await tidyPage() === '', 'nothing is left over ' + JSON.stringify(await tidyPage()));
   const V = await p.evaluate(() => APP_VERSION), log = await p.evaluate(() => rudyPerfLog().slice(0, 4));
@@ -172,5 +200,15 @@ let b;
   const fps = await p.evaluate(() => ({ t: document.getElementById('fps-out').innerText, sky: !!rudySkyInfo(), hold: window.__skyHold }));
   ok(/fps/.test(fps.t) && /หยุดตุ๊กตาและไอคอน: \d+ fps|หยุดท้องฟ้า ตุ๊กตา และไอคอน: \d+ fps/.test(fps.t) && (!fps.sky || /หยุดท้องฟ้า: \d+ fps/.test(fps.t)) && !fps.hold, 'normal, with the sky held, with everything held ' + JSON.stringify(fps.t.slice(0, 200)));
   ok(new RegExp('แอพ ' + V).test(fps.t) && /เตรียมไว้แล้ว/.test(fps.t) && /ตอนลาก|ตอนเลื่อนเข้าที่|หลังเข้าที่/.test(fps.t), 'the app version, ready pages and the moment are in the list');
+  section('ทดสอบละเอียด takes the app apart and puts it back');
+  const state = () => p.evaluate(() => JSON.stringify({ html: document.documentElement.className, body: document.body.className, act: document.querySelector('.page.active').id, on: [window.__skyHold, window.__smoothTest, window.__swNone, window.__swOld].some(Boolean), left: document.querySelectorAll('#pt-cover, #pt-pill').length, log: localStorage.getItem('tt_perf_log'), nav: getComputedStyle(document.getElementById('main-nav')).display, robot: getComputedStyle(document.getElementById('ai-fab')).display }));
+  const moves = () => p.evaluate(() => document.getAnimations().filter(a => { try { return a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity && !a.effect.target.closest('.sw-warm, #sky-scene'); } catch (e) { return false; } }).map(a => a.animationName).sort());   // (the sky has birds that come and go)
+  await p.waitForTimeout(700); const s0 = await state(), m0 = await moves(); await p.evaluate(() => onSmoothTest(true));
+  await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 60000 }); await still(); await p.waitForTimeout(1200);
+  const t2 = await p.evaluate(() => document.getElementById('fps2-out').innerText), m1 = await moves();
+  ok(/ใช้งานปกติ/.test(t2) && /จอเปล่า/.test(t2) && /แบบเดิม ×2/.test(t2) && /แบบใหม่ ×2/.test(t2), 'every step and both ways of swiping are in the result ' + JSON.stringify(t2.slice(0, 160)));
+  ok(await state() === s0 && m0.every(x => m1.includes(x)) && !(await twice()).length, 'afterwards the app is as it was, on ตั้งค่า, and the timing log has none of its swipes ' + JSON.stringify([m0, m1]));
+  await p.evaluate(() => onSmoothTest(true)); await p.waitForTimeout(1500); await p.mouse.click(200, 400); await p.waitForFunction(() => !document.getElementById('fps2-run-btn').disabled, null, { timeout: 20000 }); await p.waitForTimeout(900);
+  ok(await state() === s0 && /แตะจอ/.test(await p.evaluate(() => document.getElementById('fps2-out').innerText)), 'a touch stops it, and everything is back');
   ok(!errors.length, 'no page errors ' + JSON.stringify(errors.slice(0, 2)));
 })().catch(crash).finally(async () => { try { await b.close(); } catch (e) {} finish(); });

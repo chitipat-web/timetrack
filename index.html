@@ -3894,6 +3894,8 @@ body:not(.dark) #login-screen .lx-link, body:not(.dark) #register-screen .lx-lin
       <button class="btn-primary" id="hcheck-log-btn" onclick="onShowErrorLog()" style="background:linear-gradient(135deg,#FF9F0A,#FF6B00);width:100%">📋 ดู Error Log</button>
       <button class="btn-primary" id="fps-run-btn" onclick="onMeasureFps()" style="background:linear-gradient(135deg,#5AC8FA,#0A84FF);width:100%;margin-top:8px">🎞️ วัดความลื่น (FPS)</button>
       <div id="fps-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
+      <button class="btn-primary" id="fps2-run-btn" onclick="onSmoothTest()" style="background:linear-gradient(135deg,#BF5AF2,#5E5CE6);width:100%;margin-top:8px">🔬 ทดสอบละเอียด (45 วินาที)</button>
+      <div id="fps2-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.5;color:var(--text2)"></div>
       <button class="btn-primary" id="boot-log-btn" onclick="onShowBootLog()" style="background:linear-gradient(135deg,#64D2FF,#5E5CE6);width:100%;margin-top:8px">⏱️ เวลาเปิดแอพ</button>
       <div id="boot-log-out" style="display:none;margin-top:10px;font-size:12px;line-height:1.6;color:var(--text2)"></div>
       <div id="hcheck-log-box" style="display:none;margin-top:10px;max-height:280px;overflow-y:auto;background:rgba(0,0,0,0.25);border-radius:8px;padding:8px;font-family:var(--mono);font-size:10px;line-height:1.5"></div>
@@ -10909,7 +10911,7 @@ const db   = firebase.database();
 // poller's baseline so an app loaded from stale cache detects immediately
 // that a newer version.json is published (previously the baseline came from
 // the first network read, which made a stale-loaded app blind to being old).
-const APP_VERSION = 'v481';
+const APP_VERSION = 'v482';
 
 // v243: admin password reset backend — the Netlify site imported from this
 // repo (free tier, function at /.netlify/functions/set-password).
@@ -18576,7 +18578,7 @@ body.sky[data-sky="night"]:is([data-sky-wx="rain"],[data-sky-wx="storm"]){ --ter
   background:radial-gradient(ellipse at 50% 50%, rgba(235,238,242,.55), transparent 65%);
   animation:skyFog 40s ease-in-out infinite alternate; transition:opacity 1.2s; }
 /* v478: with no fog these two wide blurred bands are invisible, but went on moving — on every page, all the time */
-.sky-fog:not(.on){ animation-play-state:paused; }
+.sky-fog:not(.on){ animation:none; }   /* v482: was paused; Safari goes through a paused one again on every frame, as if it ran */
 @keyframes skyFog{ from{ transform:translateX(-8%) } to{ transform:translateX(8%) } }
 .sky-drop{ position:absolute; top:-12vh; width:1.5px; height:9vh; border-radius:1px;
   background:linear-gradient(to bottom, rgba(255,255,255,0), rgba(220,235,255,.55));
@@ -23426,6 +23428,7 @@ html.vt-back::view-transition-new(rudy-page){ animation-name:vtInB; }
       } catch(e){ try { undo(); html.style.removeProperty('--vt-oy'); } catch(_){} return null; }
     }
     window.showPage = showPage = function(id, btn){
+      if(window.rudySwipeLand && !window.__rudySwipeNav) rudySwipeLand();   // v482: a page still sliding in stands first: until then the one it replaces is the active one
       var cur = document.querySelector('.page.active'), curId = cur ? cur.id.replace('page-', '') : '';
       // a tap while a transition is still pending: its update will apply the latest target
       if(window.__rudySwipeNav){ return base.apply(this, arguments); }   // v384: a swipe animates the change itself
@@ -23434,7 +23437,7 @@ html.vt-back::view-transition-new(rudy-page){ animation-name:vtInB; }
       var back = ORDER.indexOf(id) < ORDER.indexOf(curId), html = document.documentElement;
       // v480: the pages themselves move, as in a swipe (rudyTapSlide); the transition below stays for when that can't
       var self = this, args = arguments;
-      if(window.rudyTapSlide && rudyTapSlide(id, back, function(){ base.apply(self, args); })) return;
+      if(window.rudyTapSlide && rudyTapSlide(id, back, function(){ base.apply(self, args); }, args[1])) return;
       html.classList.toggle('vt-back', back);
       busy = true; req = { self:this, args:arguments, ran:false };
       try { if(typeof soundPage === 'function') soundPage(); } catch(_){}
@@ -24025,6 +24028,84 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     function rudySkyInfoEvery(){ var n = window.rudySkyInfo && rudySkyInfo(); return Math.round((n || sky).every); }
     next();
   };
+  // v482: "ทดสอบละเอียด". On the owner's phone one frame in ten comes late even while nothing is touched, and it did not
+  // show which part costs them. Here the app is taken apart one layer at a time, down to an empty screen, 2 s each: the
+  // step at which the late frames go is the part that makes them. Then the same swipes run by themselves, with the way
+  // up to v481 and with today's in turn. Everything is put back at the end, or when the screen is touched.
+  function frames(){                              // every frame gap and the longest time the page's own thread was held
+    var o = { g:[], hold:0 }, prev = 0, on = true, pt = performance.now();
+    requestAnimationFrame(function step(now){ if(!on) return; if(prev) o.g.push(now - prev); prev = now; requestAnimationFrame(step); });
+    (function ping(){ if(!on) return; var n = performance.now(); o.hold = Math.max(o.hold, n - pt - 8); pt = n; setTimeout(ping, 8); })();
+    o.stop = function(){ on = false; return o; }; return o;
+  }
+  function late(g){ return g.filter(function(x){ return x > 25; }).length; }
+  function wait(ms){ return new Promise(function(ok){ setTimeout(ok, ms); }); }
+  window.onSmoothTest = function(quick){             // quick: for the automatic tests
+    var btn = document.getElementById('fps2-run-btn'), out = document.getElementById('fps2-out'), T = window.rudySwipeTry, root = document.documentElement;
+    if(!btn || !out || busy || !T || typeof Promise === 'undefined') return;
+    busy = true; btn.disabled = true; out.style.display = 'block'; out.textContent = 'กำลังทดสอบ…'; window.__smoothTest = true;
+    var y0 = document.body.scrollTop, undo = [], stop = '', steps = [], ways = { old:[], now:[] };
+    var cover = document.createElement('div'), pill = document.createElement('div');
+    cover.id = 'pt-cover'; pill.id = 'pt-pill'; document.body.appendChild(cover); document.body.appendChild(pill);
+    cover.addEventListener('click', function(){ stop = 'หยุดแล้ว เพราะแตะจอระหว่างทดสอบ'; });
+    function vis(){ if(document.hidden) stop = 'หยุดแล้ว เพราะสลับแอปหรือล็อกจอระหว่างทดสอบ'; }
+    document.addEventListener('visibilitychange', vis);
+    function go(){ if(stop) throw new Error(stop); }
+    function cls(c){ root.classList.add(c); undo.push(function(){ root.classList.remove(c); }); }
+    function back(){ while(undo.length) try { undo.pop()(); } catch(e){ console.warn('[smooth test]', e); } }
+    var STEPS = [
+      ['ใช้งานปกติ', function(){}],
+      ['หยุดท้องฟ้า', function(){ window.__skyHold = true; undo.push(function(){ window.__skyHold = false; }); }],
+      ['+ หยุดไอคอนและหุ่น', function(){ if(window.rudyRest && rudyRest.strip) undo.push(rudyRest.strip()); }],
+      ['+ เอาหน้าที่เตรียมไว้ออก', function(){ T.none(true); undo.push(function(){ T.none(false); }); }],
+      ['+ ซ่อนแถบเมนูและหุ่น', function(){ cls('pt-bars'); }],
+      ['+ ซ่อนท้องฟ้า', function(){ cls('pt-sky'); }],
+      ['จอเปล่า', function(){ cls('pt-none'); }]];
+    async function idle(){
+      for(var i = 0; i < STEPS.length; i++){
+        pill.textContent = 'ทดสอบ ' + (i + 1) + '/' + STEPS.length + ' — อย่าแตะจอ'; STEPS[i][1](); await wait(400); go();
+        var t0 = performance.now(), f = frames(); await wait(quick ? 300 : 2000); f.stop(); go();
+        steps.push({ n:STEPS[i][0], fps:f.g.length * 1000 / (performance.now() - t0), late:late(f.g), of:f.g.length, hold:f.hold, g:f.g });
+      }
+    }
+    async function until(fn, ms){ var t = performance.now(); while(!fn()){ go(); if(performance.now() - t > ms) return false; await wait(40); } return true; }
+    async function swipe(dir, to){               // the finger: 200 px in 0.3 s, then let go
+      if(!await until(function(){ return !T.moving() && T.ready(to); }, 5000)) return null;
+      await wait(500); go();
+      var x0 = dir < 0 ? 300 : 90, f = frames(), t0 = performance.now(), n1, n2;
+      T.down(x0, 300);
+      await new Promise(function(ok){ requestAnimationFrame(function step(){ var k = Math.min(1, (performance.now() - t0) / 300); T.move(x0 + dir * 200 * k, 300); if(k < 1 && !stop) requestAnimationFrame(step); else ok(); }); });
+      T.up(); n1 = f.g.length; await until(function(){ return !T.moving(); }, 1500); n2 = f.g.length; await wait(200); f.stop();
+      var m = function(a, b){ return Math.max.apply(null, f.g.slice(a, b).concat(0)); };
+      return { drag:m(0, n1), slide:m(n1, n2 + 1), end:m(n2 + 1), late:late(f.g), of:f.g.length };
+    }
+    async function swipes(){
+      showPage('home', document.querySelector('.nav-btn[data-page=home]')); await until(function(){ return !T.moving(); }, 2000);
+      for(var r = 0, R = quick ? 2 : 4; r < R; r++){
+        var way = r % 2 ? 'now' : 'old'; T.old(way === 'old'); pill.textContent = 'ทดสอบการปัด ' + (r + 1) + '/' + R + ' — อย่าแตะจอ'; await wait(600);
+        for(var i = 0; i < (quick ? 2 : 4); i++){ var x = await swipe(i % 2 ? 1 : -1, i % 2 ? 'home' : 'history'); go(); if(x) ways[way].push(x); }
+      }
+    }
+    function avg(l, k){ return Math.round(l.reduce(function(a, x){ return a + x[k]; }, 0) / l.length); }
+    function sum(l, k){ return l.reduce(function(a, x){ return a + x[k]; }, 0); }
+    function hist(g){ var m = {}; g.forEach(function(x){ var k = Math.round(x / 8.333); m[k] = (m[k] || 0) + 1; }); return Object.keys(m).sort(function(a, b){ return a - b; }).map(function(k){ return Math.round(k * 8.333) + 'ms×' + m[k]; }).join(' '); }
+    function row(a){ return '<tr>' + a.map(function(x, i){ return '<td>' + x + '</td>'; }).join('') + '</tr>'; }
+    function html(){
+      var d = new Date(), h = '<b>ผลทดสอบ ' + (typeof APP_VERSION === 'string' ? APP_VERSION : '') + '</b> · จอ ' + window.innerWidth + '×' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ' · ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      h += '<table>' + row(['อยู่นิ่ง ๆ', 'fps', 'ช้า', 'ค้าง']) + steps.map(function(x){ return row([x.n, x.fps.toFixed(0), x.late + '/' + x.of, Math.round(x.hold) + 'ms']); }).join('') + '</table>';
+      if(steps.length === STEPS.length) h += '<div>ระยะเฟรม ปกติ: ' + hist(steps[0].g) + '<br>จอเปล่า: ' + hist(steps[steps.length - 1].g) + '</div>';
+      if(ways.old.length && ways.now.length) h += '<table>' + row(['ปัด (เฟรมช้าสุดเฉลี่ย)', 'ลาก', 'เลื่อน', 'จบ', 'ช้า']) + [['แบบเดิม', 'old'], ['แบบใหม่', 'now']].map(function(w){ var l = ways[w[1]]; return row([w[0] + ' ×' + l.length, avg(l, 'drag'), avg(l, 'slide'), avg(l, 'end'), sum(l, 'late') + '/' + sum(l, 'of')]); }).join('') + '</table>';
+      return h;
+    }
+    var err = '';
+    (async function(){ await wait(300); go(); await idle(); back(); await wait(500); await swipes(); })().catch(function(e){ err = (e && e.message) || String(e); if(!stop) console.warn('[smooth test]', e); }).then(async function(){
+      back(); T.old(false); document.removeEventListener('visibilitychange', vis);
+      try { for(var i = 0; i < 40 && T.moving(); i++) await wait(50); if(!document.querySelector('#page-settings.active')) showPage('settings', document.querySelector('.nav-btn[data-page=more]')); } catch(e){}
+      cover.remove(); pill.remove(); busy = false; btn.disabled = false; window.__smoothTest = false;
+      out.innerHTML = html(); if(err){ var p = document.createElement('div'); p.textContent = err; out.prepend(p); }
+      setTimeout(function(){ document.body.scrollTop = y0; try { out.scrollIntoView({ block:'center' }); } catch(e){} }, 500);
+    });
+  };
 })();
 </script>
 <script>
@@ -24061,7 +24142,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     r.pt = now; setTimeout(function(){ ping(r); }, 8);
   }
   // v480: a change that starts while the last one is still measured gets a line of its own (they used to run together)
-  window.rudyPerfMark = function(kind){ if(rec) finish(); var r = rec = { k:kind, from:pageId(), g:[], prev:0, t0:performance.now(), acc:{} }; requestAnimationFrame(tick.bind(null, r)); setTimeout(function(){ ping(r); }, 8); };
+  window.rudyPerfMark = function(kind){ if(rec) finish(); if(window.__smoothTest) return; var r = rec = { k:kind, from:pageId(), g:[], prev:0, t0:performance.now(), acc:{} }; requestAnimationFrame(tick.bind(null, r)); setTimeout(function(){ ping(r); }, 8); };
   window.rudyPerfSlide = function(ms){ if(rec && !rec.end){ rec.rel = performance.now() - rec.t0; rec.end = rec.rel + ms; } };   // v480: the finger let go / the tap: the page slides for ms from now
   window.rudyPerfWhy = function(t){ if(rec && !rec.why) rec.why = t; };            // v480: why a page was not ready
   window.rudyPerfAcc = function(name, ms){ var r = rec; if(r) r.acc[name] = (r.acc[name] || 0) + ms; };   // v415
@@ -25593,7 +25674,19 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
    v409: hidden with opacity, not visibility. visibility is inherited, so showing the copy restyled every
    element in it (5–22 ms on Home at 4× slower CPU) right as the finger started moving; opacity is not
    inherited, so only the page box changes (under 1 ms). Still 1.5 screens off to the side, so nothing is drawn. */
-#app-shell .page.sw-warm{ display:block !important; opacity:0 !important; }
+/* v482: parked with one pixel over the screen's edge and next to invisible, not 1.5 screens away at opacity 0: Safari throws
+   away the picture of a layer that is wholly off screen (GraphicsLayerCA: setBackingStoreAttached), so the first frame
+   of a swipe had to draw the whole page (52 ms for Home on the owner's phone). Like this it stays drawn. */
+#app-shell .page.sw-warm{ display:block !important; opacity:.003 !important; }   /* below one step of colour, four of them on top of each other too */
+/* the test on the phone (Settings → สถานะระบบ → ทดสอบละเอียด) */
+html.pt-bars #main-nav, html.pt-bars #ios-nav, html.pt-bars #ai-fab, html.pt-bars #rb-mic, html.pt-bars #rb-bubble, html.pt-bars #ptr-indicator, html.pt-bars #late-stack,
+html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
+#pt-cover{ position:fixed; inset:0; z-index:2147483000; touch-action:none; }
+#pt-pill{ position:fixed; left:50%; top:calc(env(safe-area-inset-top, 0px) + 8px); transform:translateX(-50%); z-index:2147483001; pointer-events:none; white-space:nowrap; padding:6px 14px; border-radius:999px; background:#1C1C1E; color:#fff; font-size:13px; }
+#fps2-out table{ width:100%; border-collapse:collapse; margin:4px 0; font-variant-numeric:tabular-nums; }
+#fps2-out td{ padding:1px 0 1px 6px; text-align:right; white-space:nowrap; }
+#fps2-out td:first-child{ padding-left:0; text-align:left; white-space:normal; }
+#fps2-out tr:first-child td{ color:var(--ink-3, var(--text3)); }
 #app-shell .page.sw-warm.sw-flex{ display:flex !important; flex-direction:column !important; justify-content:center !important; min-height:var(--sw-mh) !important; }
 </style>
 <script>
@@ -25677,7 +25770,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var n = id === 'home' || id === 'team' ? new Date() : null;                    // live times on these two (v408: Team)
     return (base || sigBase()) + '\u0001' + (n ? n.getHours() + ':' + n.getMinutes() : '');
   }
-  function warmable(){ return !reduce && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function'; }
+  function warmable(){ return !reduce && !window.__swNone && document.documentElement.classList.contains('vt-ok') && typeof _renderPageContent === 'function'; }
   function rests(m, el){ try { if(window.rudyRest && rudyRest[m]) rudyRest[m](el); } catch(e){} }   // v479: decorative animations (see v478)
   function unwarm(id){ var el = document.getElementById('page-' + id); delete warmed[id]; if(el && el.classList.contains('sw-warm')){ unpin(el, 'sw-warm'); rests('show', el); } }
   function warmPage(id, side){
@@ -25692,7 +25785,19 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     warmed[id] = { sig:sig(id), side:side };
   }
   function warmSoon(ms){ clearTimeout(warmT); warmT = setTimeout(warmNow, ms || 600); }
-  function away(el, side){ el.style.transform = tf(side * (window.innerWidth || 390) * 1.5); }
+  // v482: see .sw-warm. __swOld: the way up to v481, for the comparison in "ทดสอบละเอียด" (Settings → สถานะระบบ).
+  function away(el, side){
+    var W = window.innerWidth || 390, l = parseFloat(el.style.left) || 0, w = parseFloat(el.style.width) || W;
+    el.style.transform = tf(window.__swOld ? side * W * 1.5 : side > 0 ? W - l - 1 : 1 - l - w);
+  }
+  window.rudySwipeTry = {                                                          // for that test only: a finger, the way up to v481, no ready pages
+    down:function(x, y){ begin({ touches:[{ clientX:x, clientY:y }] }, document.querySelector('#app-shell .page.active')); },
+    move:function(x, y){ drag({ touches:[{ clientX:x, clientY:y }] }); },
+    up:function(){ end(false); }, moving:function(){ return !!(st || busy); },
+    ready:function(id){ var w = warmed[id]; return !!w && w.sig === sig(id); },
+    old:function(on){ window.__swOld = !!on; Object.keys(warmed).forEach(function(id){ var el = document.getElementById('page-' + id); if(el && el.classList.contains('sw-warm')) away(el, warmed[id].side); }); },
+    none:function(on){ window.__swNone = !!on; if(on) Object.keys(warmed).forEach(unwarm); else warmSoon(50); }
+  };
   // v480: every bottom tab is kept ready, not only the two beside the active one: on the owner's phone not one page
   // change found its page ready — they came quicker than the 0.7 s + the page took to be built, and a tap goes to any
   // tab. Nearest first, the way the person is going before the other. ตัวเลข further off waits until its chart library
@@ -25848,6 +25953,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   function nav(id, btn, built){
     window.__rudySwipeNav = true; if(built) window.__rudySwipeSkipRender = id;
     try { showPage(id, btn); } catch(e){ glide('settle'); return false; } finally { window.__rudySwipeNav = false; window.__rudySwipeSkipRender = null; }
+    if(window.__smoothTest) return true;                                 // v482: the test on the phone is silent
     try { if(typeof soundPage === 'function') soundPage(); } catch(e){}
     try { if(typeof haptic === 'function') haptic('light'); } catch(e){}
     return true;
@@ -25856,14 +25962,20 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // v479: a page sliding in or out does not take touches (a tap there must not press a button or move the check-in slider);
   // a press the app makes itself (el.click(), not trusted) goes through, as it always did
   function shut(e){
-    var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, .sw-peek, .sw-warm')) return;
-    if(e.type === 'touchstart'){ letGo(); if(busy && t.closest('.sw-out')){ land(); begin(e, document.elementFromPoint(e.touches[0].clientX, e.touches[0].clientY)); } }
+    var t = e.target; if(!e.isTrusted || !t || !t.closest || !t.closest('.sw-out, .sw-go, .sw-peek, .sw-warm')) return;
+    if(cut && t.closest('.sw-peek')){ land(); if(t.closest('.page.active')) return; }   // v482: it slides in to stay: it stands at once and takes the touch itself
+    if(e.type === 'touchstart'){                                                     // v482: also on the hair of a parked page at the screen's edge
+      letGo(); land();
+      var a = document.querySelector('#app-shell .page.active'), p = e.touches[0];
+      begin(e, a && document.elementsFromPoint(p.clientX, p.clientY).filter(function(x){ return a.contains(x); })[0]);
+    }
     e.stopPropagation(); if(e.type === 'click') e.preventDefault();
   }
   // v480: a swipe or tap that comes while a page still slides used to be ignored (4 of 8 quick swipes in a test). The page
   // lands at once instead and the new one starts.
   var cut = null;
   function land(){ if(busy && cut) cut(); }
+  window.rudySwipeLand = land;
   ['touchstart', 'pointerdown', 'mousedown', 'click'].forEach(function(n){ document.addEventListener(n, shut, { capture:true, passive:n !== 'click' }); });
   document.addEventListener('touchstart', function(e){ letGo(); begin(e, e.target); }, { passive:true });
   function begin(e, on){
@@ -25875,7 +25987,8 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var t = e.touches[0], now = performance.now();
     st = { x0:t.clientX, y0:t.clientY, pg:pg, lock:'', x:0, vx:0, lx:0, lt:now, side:0, peek:null, peekId:'', peekFit:0 };
   }
-  document.addEventListener('touchmove', function(e){
+  document.addEventListener('touchmove', drag, { passive:true });
+  function drag(e){
     if(!st) return;
     var t = e.touches[0]; if(!t) return;
     var dx = t.clientX - st.x0, dy = t.clientY - st.y0, now = performance.now(), gap = now - st.lt;
@@ -25898,7 +26011,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     else if(!has && st.peek){ peekHide(st); st.side = 0; }
     setX(has ? dx : dx * 0.25);                                          // rubber band at the first / last tab
     if(window.rudyBusy) rudyBusy(300);                                   // v400: sky + robot hold while the finger drags a page
-  }, { passive:true });
+  }
   function end(cancel){
     var s = st; st = null;
     if(!s || s.lock !== 'h') return;
@@ -25931,6 +26044,9 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     ownBusy = window.__rudyBusyUntil; heading = -dir;
     if(window.rudyPerfSlide) rudyPerfSlide(dur);
     var left = shown && 'page-' + shown.id === pg.id ? shown : null, at = { left:s.left0, top:s.top0, width:s.w0 }, inA = null; shown = null;
+    if(peek && !window.__swOld){ s.peek = null; late(pg, peek, id, next, { dur:dur, left:left, at:at, fit:s.peekFit, sig:s.peekSig,
+      out:[{ transform:tf(dx) }, { transform:tf(dir * W) }], inn:[{ transform:tf(dx - dir * W) }, { transform:tf(0) }], eo:EASE, ei:EASE, od:dur,
+      go:function(ok){ return nav(id, next, ok); } }); return; }
     // keep the old page where it is on screen once it is no longer the active one
     pg.style.transform = '';
     var r = pg.getBoundingClientRect(), saved = {};
@@ -25974,6 +26090,33 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     try { out.ready.then(function(){ setTimeout(build, 0); }, build); } catch(e){ setTimeout(build, 0); }
     setTimeout(build, 120);
   }
+  // v482: the two pages slide as they are — the old one still the active page, the new one pinned beside it — and the change
+  // itself (classes, positions, scroll) is made once they stand. Made as the finger let go, it had Safari draw the whole
+  // new page again before the slide could start: 35-48 ms at that moment on the owner's phone, with 6-12 ms of code.
+  function late(pg, np, id, btn, o){
+    var was = document.querySelector('#main-nav .nav-btn.active');
+    pg.classList.add('sw-go');
+    try { tabs().forEach(function(b){ b.classList.toggle('active', b === btn); }); } catch(e){}   // the tab lights up at once
+    var a = pg.animate(o.out, { duration:o.od, easing:o.eo, fill:'forwards' }), b = np.animate(o.inn, { duration:o.dur, easing:o.ei, fill:'forwards' }), done = false, t0 = performance.now();
+    pg.style.transform = np.style.transform = '';
+    try { a.ready.then(function(){ if(a.startTime != null && o.od === o.dur) b.startTime = a.startTime; if(window.rudyPerfNote) rudyPerfNote('go', Math.max(1, performance.now() - t0)); }, function(){}); } catch(e){}
+    function tidy(){
+      if(done) return; done = true;
+      var saved = {}; FIX.forEach(function(k){ saved[k] = pg.style[k]; });
+      if(pg.style.display === 'flex'){ pg.style.setProperty('--sw-mh', pg.style.minHeight || '0px'); pg.classList.add('sw-flex'); }
+      pg.classList.add('sw-out'); pg.classList.remove('sw-go');
+      var ok = o.go(sig(id) === o.sig);                                   // data that came in during the slide: built again
+      unpin(np, 'sw-peek'); np.style.zIndex = np.style.transformOrigin = pg.style.transformOrigin = '';
+      if(ok){
+        if(o.fit){ np.style.display = 'flex'; np.style.flexDirection = 'column'; np.style.justifyContent = 'center'; np.style.minHeight = o.fit + 'px'; }   // as the auto layout will
+        np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left'); shown = { id:id, sig:o.sig };
+      } else { btn.classList.remove('active'); if(was) was.classList.add('active'); glide('settle'); }
+      putBack(pg, ok ? o.left : null, o.at, saved);
+      try { a.cancel(); b.cancel(); } catch(e){}
+      busy = false; cut = null; if(id !== 'stats') warmSoon(90);
+    }
+    cut = tidy; b.onfinish = tidy; setTimeout(tidy, o.dur + 400);
+  }
   document.addEventListener('touchend', function(){ end(false); }, { passive:true });
   document.addEventListener('touchcancel', function(){ end(true); }, { passive:true });
   // v480: a page opened with a tap. Safari's own transition (v346) first takes a picture of both pages, which held the
@@ -25981,7 +26124,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
   // the two pages themselves move, with the same motion and times, on the phone's compositor. A page kept ready is used
   // as it is. Only the large title no longer changes from one page's into the next: it comes with its page.
   var EO = 'cubic-bezier(.4,0,.2,1)', EI = 'cubic-bezier(.2,.85,.25,1)', OUT = 240, IN = 380;
-  window.rudyTapSlide = function(id, back, go){
+  window.rudyTapSlide = function(id, back, go, btn){
     if(st) letGo();
     land();
     var pg = document.querySelector('#app-shell .page.active'), np = document.getElementById('page-' + id);
@@ -25993,6 +26136,21 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
       var c0 = performance.now(), key = WARM[id] ? sig(id) : '', w = warmed[id], was = np.classList.contains('sw-warm'), ready = !!(w && was && w.sig === key);
       var vh = window.innerHeight || 0, r = pg.getBoundingClientRect(), at = { left:r.left, top:r.top + (document.body.scrollTop || 0), width:r.width };
       var left = shown && 'page-' + shown.id === pg.id ? shown : null; shown = null; heading = back ? -1 : 1; busy = true;
+      var s = back ? 1 : -1, KO = [{ opacity:1, transform:'none' }, { opacity:0, transform:'translateX(' + (s * 36) + 'px) scale(.97)' }], KI = [{ opacity:0, transform:'translateX(' + (-s * 56) + 'px) scale(.98)' }, { opacity:1, transform:'none' }];
+      // v482: a tab pressed on the bar: the page is changed once it stands (see late). Other calls (from the app's own code,
+      // which may go on with the new page at once) change it first, as before.
+      if(key && !window.__swOld && btn && btn.classList && btn.classList.contains('nav-btn') && btn.getAttribute('data-page') === id){
+        pin(np, at.left, at.top, at.width); np.style.transform = ''; np.style.zIndex = '1';
+        np.classList.add('sw-peek'); np.classList.remove('sw-warm'); rests('show', np); delete warmed[id];
+        if(ready) replayIn(np); else { try { _renderPageContent(id); } catch(e){} if(was) replayCss(np); }
+        var ft = centre(np); if(!ft) np.classList.remove('sw-flex');
+        if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
+        np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
+        glide('to', btn);
+        late(pg, np, id, btn, { dur:IN, od:OUT, eo:EO, ei:EI, out:KO, inn:KI, left:left, at:at, fit:ft, sig:key, go:function(ok){
+          window.__rudySwipeSkipRender = ok ? id : null; try { go(); return true; } catch(e){ console.warn('[tap]', e); return false; } finally { window.__rudySwipeSkipRender = null; } } });
+        return true;
+      }
       FIX.forEach(function(k){ saved[k] = pg.style[k]; });
       if(pg.style.display === 'flex'){ pg.style.setProperty('--sw-mh', pg.style.minHeight || '0px'); pg.classList.add('sw-flex'); }
       pin(pg, r.left, r.top, r.width); pg.classList.add('sw-out');
@@ -26005,11 +26163,11 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
       np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left');
       if(key) shown = { id:id, sig:key };
       if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else if(key) rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
-      var s = back ? 1 : -1, done = false;
+      var done = false;
       np.style.position = 'relative'; np.style.zIndex = '1';                 // over the page that leaves, as before
       np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
-      var o = pg.animate([{ opacity:1, transform:'none' }, { opacity:0, transform:'translateX(' + (s * 36) + 'px) scale(.97)' }], { duration:OUT, easing:EO, fill:'forwards' });
-      var i = np.animate([{ opacity:0, transform:'translateX(' + (-s * 56) + 'px) scale(.98)' }, { opacity:1, transform:'none' }], { duration:IN, easing:EI });
+      var o = pg.animate(KO, { duration:OUT, easing:EO, fill:'forwards' });
+      var i = np.animate(KI, { duration:IN, easing:EI });
       var tidy = function(){
         if(done) return; done = true;
         try { i.cancel(); o.cancel(); } catch(e){}
@@ -26019,7 +26177,7 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
       cut = tidy; i.onfinish = tidy; setTimeout(tidy, IN + 400);
       return true;
     } catch(e){
-      console.warn('[tap slide]', e); busy = false; cut = null;
+      console.warn('[tap slide]', e); busy = false; cut = null; pg.classList.remove('sw-go'); if(np.classList.contains('sw-peek')) unpin(np, 'sw-peek');
       putBack(pg, null, null, saved || {}); return went;                                                         // the change itself was made (or was not: then the old way)
     }
   };
@@ -26035,6 +26193,8 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     Array.prototype.forEach.call(document.querySelectorAll('#app-shell .page'), function(p){ mo.observe(p, { attributes:true, attributeFilter:['class'] }); });
     setInterval(function(){ if(Object.keys(warmed).length) warmSoon(50); }, 20000);   // re-check what the copies show
     document.addEventListener('visibilitychange', function(){ if(!document.hidden) warmSoon(1200); });
+    var lastW = window.innerWidth;                                       // v482: turned or resized: the ready pages were laid out for the old width
+    window.addEventListener('resize', function(){ if(window.innerWidth === lastW) return; lastW = window.innerWidth; Object.keys(warmed).forEach(unwarm); warmSoon(800); });
     warmSoon(3000);
   } catch(e){ console.warn('[swipe warm]', e); }
 })();
@@ -26094,22 +26254,40 @@ body.lg.lg.lg.dark .nav-btn.active{ box-shadow:0 3px 10px rgba(6,14,40,0.20), in
     var stopped = [], st = 0;
     function endless(a){ try { return DECOR.test(a.animationName || '') && a.playState === 'running' && a.effect && a.effect.getComputedTiming().iterations === Infinity; } catch(e){ return false; } }
     function halt(a){ if(!endless(a)) return false; a.pause(); return true; }
-    function resume(a){ try { if(a.playState === 'paused' && a.effect && a.effect.target && a.effect.target.isConnected) a.play(); } catch(e){} }
+    // v482: OFF: taken off here (see hide). Such a one starts again only if its page is on screen and has not been given a new
+    // one meanwhile (a page that was not displayed for a moment gets new ones from the browser).
+    var OFF = new WeakSet();
+    function off(pg, a){ a.cancel(); OFF.add(a); hid(pg).push(a); }
+    function resume(a){
+      try {
+        var t = a.effect && a.effect.target; if(!t || !t.isConnected) return;
+        if(a.playState === 'paused'){ a.play(); return; }
+        if(a.playState !== 'idle' || !OFF.has(a)) return;
+        OFF.delete(a); var p = t.closest('.page'); if(p && !/\b(active|sw-\w+)\b/.test(p.className)) return;
+        if(!t.getAnimations({ subtree:true }).some(function(b){ return b !== a && b.animationName === a.animationName && b.effect && b.effect.target === t && b.effect.pseudoElement === a.effect.pseudoElement; })) a.play();
+      } catch(e){}
+    }
     function still(){ if(!stopped.length) stopped = document.getAnimations().filter(halt); if(!st) st = setTimeout(over, 120); }
     function over(){
       st = 0;
       var left = (window.__rudyBusyUntil || 0) - performance.now();
       // v480: on a slow phone the time can be up while a page still slides out; it would go on moving once hidden
       if(left > 0 || document.querySelector('.sw-out, .sw-peek')){ st = setTimeout(over, Math.max(left, 60) + 20); return; }
-      var h = stopped; stopped = []; h.forEach(function(a){ var t = a.effect && a.effect.target, p = t && t.closest && t.closest('.sw-warm'); if(p) hid(p).push(a); else resume(a); });
+      var h = stopped; stopped = []; h.forEach(function(a){ var t = a.effect && a.effect.target, p = t && t.closest && t.closest('.sw-warm'); if(p) off(p, a); else resume(a); });
     }
     // a page kept built off screen (sw-warm) is not seen: its decorations wait until it is shown
     var HID = new WeakMap();
     function hid(pg){ var l = HID.get(pg); if(!l) HID.set(pg, l = []); return l; }
-    function hide(pg){ if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(halt(a)) hid(pg).push(a); }); }
+    // v482: taken off, not paused: Safari counts a paused transform animation as a running one and goes through its layers
+    // again on every frame (GraphicsLayerCA: isRunningTransformAnimation)
+    function hide(pg){ if(pg.getAnimations) pg.getAnimations({ subtree:true }).forEach(function(a){ if(endless(a)) off(pg, a); }); }
     function tuck(pg){ if(!st) hide(pg); }                 // just hidden: while a rest is on, over() keeps its animations stopped
     function show(pg){ var l = HID.get(pg); if(!l) return; HID.delete(pg); if(st) stopped = stopped.concat(l); else l.forEach(resume); }
-    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; } };
+    window.rudyRest = { now:function(){ last = -1e9; rest(); }, wake:wake, held:function(){ return held.length; }, still:still, hide:hide, tuck:tuck, show:show, stopped:function(){ return stopped.length; },
+      strip:function(){                                      // v482, for the test on the phone: every endless animation off; returns what starts them again
+        var l = document.getAnimations().filter(function(a){ try { return a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity; } catch(e){ return false; } });
+        l.forEach(function(a){ a.cancel(); OFF.add(a); }); return function(){ l.forEach(resume); };
+      } };
   } catch(e){ console.warn('[v478] rest', e); }
 })();
 // v386: the active-tab indicator glides to the new tab (tap, swipe, AI) with a slight spring, and
@@ -26817,7 +26995,7 @@ html body #page-settings .card.ios-grp .tog-knob{ top:2px; left:2px; width:27px;
 html body #page-settings .card.ios-grp .tog.on .tog-knob{ transform:translateX(20px); }
 /* other contents of the groups */
 html body #page-settings .card.ios-grp #hcheck-list{ padding:4px 16px 10px; margin:0 !important; }
-html body #page-settings .card.ios-grp #fps-out, html body #page-settings .card.ios-grp #hcheck-log-box{ margin:8px 16px 12px !important; }
+html body #page-settings .card.ios-grp #fps-out, html body #page-settings .card.ios-grp #fps2-out, html body #page-settings .card.ios-grp #boot-log-out, html body #page-settings .card.ios-grp #hcheck-log-box{ margin:8px 16px 12px !important; }
 html body #page-settings .card.ios-grp #emp-list-settings{ padding:8px 12px 6px; }
 html body #page-settings .card.ios-grp #fb-url{ width:calc(100% - 32px) !important; margin:4px 16px 12px !important; }
 html body #page-settings .card.ios-grp.ios-ver > div{ display:block !important; }
@@ -26849,7 +27027,7 @@ html body #page-settings .card.ios-grp.ios-ver #settings-app-version{ color:var(
       });
       // system status
       var hc = grp($('hcheck-card-section')); desc(hc);
-      act($('hcheck-run-btn')); act($('hcheck-log-btn')); act($('fps-run-btn')); act($('boot-log-btn'));   // v451: + open times
+      act($('hcheck-run-btn')); act($('hcheck-log-btn')); act($('fps-run-btn')); act($('fps2-run-btn')); act($('boot-log-btn'));   // v451: + open times
       // sound (v390 made the switches)
       desc(card($('audio-btn')));
       // Firebase

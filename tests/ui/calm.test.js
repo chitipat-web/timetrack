@@ -33,8 +33,8 @@ let b;
       ok(later >= 40 && later <= 56, `after that: ${later} draws in 5 s (it was 125)`);
       ok(await p.evaluate(() => document.body.classList.contains('sky-gl')), 'the slower rate is not taken for a slow phone: the WebGL sky stays on');
     }
-    const fog = await p.evaluate(() => [...document.querySelectorAll('.sky-fog')].map(e => getComputedStyle(e).animationPlayState + ' ' + e.style.opacity));
-    ok(fog.length === 2 && fog.every(f => /^paused 0$/.test(f)), 'no fog: the two invisible fog bands do not move ' + JSON.stringify(fog));
+    const fog = await p.evaluate(() => [...document.querySelectorAll('.sky-fog')].map(e => e.getAnimations().filter(a => a.animationName).length + ' ' + e.style.opacity));
+    ok(fog.length === 2 && fog.every(f => f === '0 0'), 'no fog: the two invisible fog bands have no animation at all, not even a paused one (v482: Safari works on that one too) ' + JSON.stringify(fog));
 
     section('rest: 20 s without a touch');
     const before = await moving(p);
@@ -74,8 +74,8 @@ let b;
     if (await p.evaluate(() => document.body.classList.contains('sky-gl'))) { await p.clock.runFor(9000); const n = await drawsIn(p, 3000); ok(n >= 55, `rain: ${n} draws in 3 s`); }
     await ctx.close();
     const f = await open(b, 'fog');
-    const fog = await f.p.evaluate(() => [...document.querySelectorAll('.sky-fog')].map(e => getComputedStyle(e).animationPlayState));
-    ok(fog.length === 2 && fog.every(s => s === 'running'), 'fog: both bands move');
+    const fog = await f.p.evaluate(() => [...document.querySelectorAll('.sky-fog')].map(e => e.getAnimations().filter(a => a.animationName === 'skyFog').map(a => a.playState).join()));
+    ok(fog.length === 2 && fog.every(s => s === 'running'), 'fog: both bands move ' + JSON.stringify(fog));
     ok(!errors.length && !f.errors.length, 'no page errors');
     await f.ctx.close();
   }
