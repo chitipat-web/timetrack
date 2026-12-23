@@ -57,6 +57,8 @@ let b;
   const dot = await p.evaluate(() => { const c = document.querySelector('.topbar .user-chip'), b = getComputedStyle(c, '::before'), a = getComputedStyle(c, '::after'); return [b.animationName, b.width, b.right, a.width, a.right, a.backgroundColor].join(); });
   ok(dot === 'wgDot,24px,-6px,10px,1px,rgb(48, 209, 88)', "the online dot keeps its ring, centred on it " + dot);
 
+  // the notices ("late by … minutes", "don't forget to check out") come by themselves, stay 8-10 s and lie over the spots pressed below
+  await p.addStyleTag({ content: '#late-stack, #remind-banner{ display:none !important; }' });
   section('a swipe: home → ย้อนหลัง');
   await warm(p); await p.waitForTimeout(400);
   ok((await decor(p, '.page.active')).length >= 3, 'at rest the home decorations move');
@@ -199,7 +201,7 @@ let b;
   ok(path.join() === 'history,stats,team,more', 'four swipes 60 ms apart: ' + path.join(' → ')); await still(); await p.waitForTimeout(700);
   ok(await active(p) === 'more' && await tidyPage() === '', 'nothing is left over ' + JSON.stringify(await tidyPage()));
   const V = await p.evaluate(() => APP_VERSION), log = await p.evaluate(() => rudyPerfLog().slice(0, 4));
-  ok(log.length === 4 && log.map(e => e.from).join() === 'team,stats,history,home' && log.every(e => e.ready && e.v === V && e.end > e.rel), 'the timing log has a line for each, every page was ready ' + JSON.stringify(log.map(e => [e.from, e.to, e.ready, e.why])));
+  ok(log.length === 4 && log.map(e => e.from).join() === 'team,stats,history,home' && log.map(e => e.to).join() === 'more,team,stats,history' && log.every(e => (e.ready || /นาที$/.test(e.why)) && e.v === V && e.end > e.rel), 'the timing log has a line for each, every page was ready (or the minute had just changed: Home and Team show the time) ' + JSON.stringify(log.map(e => [e.from, e.to, e.ready, e.why])));
 
   section('nothing is painted again to start a swipe');
   await tap('history'); await still(); await p.waitForFunction(() => rudySwipeTry.ready('home') && rudySwipeTry.ready('stats'), null, { timeout: 20000 }); await p.waitForTimeout(600);

@@ -24134,7 +24134,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
     var r = rec; rec = null; var g = r.g; if(g.length < 3) return;
     var worst = 0, slow = 0, at = 0, sum = 0; for(var i = 0; i < g.length; i++){ sum += g[i]; if(g[i] > worst){ worst = g[i]; at = sum; } if(g[i] > 26) slow++; }
     var top = Object.keys(r.acc).map(function(k){ return [k, r.acc[k]]; }).filter(function(x){ return x[1] >= 4; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, 3).map(function(x){ return x[0] + ' ' + Math.round(x[1]); }).join(', ');
-    log.unshift({ t:Date.now(), k:r.k, from:r.from, to:pageId(), n:g.length, worst:Math.round(worst), slow:slow, build:r.build || 0, vt:r.vt || 0, ready:r.ready || 0,
+    log.unshift({ t:Date.now(), k:r.k, from:r.from, to:r.to || pageId(), n:g.length, worst:Math.round(worst), slow:slow, build:r.build || 0, vt:r.vt || 0, ready:r.ready || 0,
       at:Math.round((r.first || 0) + at), js:Math.round(r.jsMax || 0), jsAt:Math.round(r.jsAt || 0), top:top,
       v:typeof APP_VERSION === 'string' ? APP_VERSION : '', rel:Math.round(r.rel || 0), end:Math.round(r.end || 0), why:r.why || '' });
     log = log.slice(0, 15); try { localStorage.setItem(KEY, JSON.stringify(log)); } catch(e){}
@@ -24152,7 +24152,7 @@ body.lg.lg.lg:not(.dark) .history-item .hi-rec{ background:rgba(255,255,255,0.35
   }
   // v480: a change that starts while the last one is still measured gets a line of its own (they used to run together)
   window.rudyPerfMark = function(kind){ if(rec) finish(); if(window.__smoothTest) return; var r = rec = { k:kind, from:pageId(), g:[], prev:0, t0:performance.now(), acc:{} }; requestAnimationFrame(tick.bind(null, r)); setTimeout(function(){ ping(r); }, 8); };
-  window.rudyPerfSlide = function(ms){ if(rec && !rec.end){ rec.rel = performance.now() - rec.t0; rec.end = rec.rel + ms; } };   // v480: the finger let go / the tap: the page slides for ms from now
+  window.rudyPerfSlide = function(ms, to){ if(rec && !rec.end){ rec.to = to; rec.rel = performance.now() - rec.t0; rec.end = rec.rel + ms; } };   // v480: the finger let go / the tap: the page slides for ms from now
   window.rudyPerfWhy = function(t){ if(rec && !rec.why) rec.why = t; };            // v480: why a page was not ready
   window.rudyPerfAcc = function(name, ms){ var r = rec; if(r) r.acc[name] = (r.acc[name] || 0) + ms; };   // v415
   // v415: the build of any page while a change is measured; a page built ahead is labelled as such
@@ -26066,7 +26066,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
     var dur = Math.round(Math.max(180, Math.min(320, 2.2 * (W - Math.abs(dx)) / Math.max(0.6, along))));
     if(window.rudyBusy) rudyBusy(dur + 220);                             // v400: through the slide (+ the new page's first paint)
     ownBusy = window.__rudyBusyUntil; heading = -dir;
-    if(window.rudyPerfSlide) rudyPerfSlide(dur);
+    if(window.rudyPerfSlide) rudyPerfSlide(dur, id);
     var left = shown && 'page-' + shown.id === pg.id ? shown : null, at = { left:s.left0, top:s.top0, width:s.w0 }, inA = null; shown = null;
     if(peek && !window.__swOld){ s.peek = null; late(pg, peek, id, next, { dur:dur, left:left, at:at, fit:s.peekFit, sig:s.peekSig,
       out:[{ transform:tf(dx) }, { transform:tf(dir * W) }], inn:[{ transform:tf(dx - dir * W) }, { transform:tf(0) }], eo:EASE, ei:EASE, od:dur,
@@ -26169,7 +26169,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
         np.classList.add('sw-peek'); np.classList.remove('sw-warm'); rests('show', np); delete warmed[id];
         if(ready) replayIn(np); else { try { _renderPageContent(id); } catch(e){} clock(id); if(was) replayCss(np); }
         var ft = centre(np); if(!ft) np.classList.remove('sw-flex');
-        if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
+        if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN, id); }
         np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
         glide('to', btn);
         late(pg, np, id, btn, { dur:IN, od:OUT, eo:EO, ei:EI, out:KO, inn:KI, left:left, at:at, fit:ft, sig:key, go:function(ok){
@@ -26187,7 +26187,7 @@ html.pt-sky #sky-scene, html.pt-none #app-shell{ display:none !important; }
       if(f){ np.style.display = 'flex'; np.style.flexDirection = 'column'; np.style.justifyContent = 'center'; np.style.minHeight = f + 'px'; }   // as the auto layout will
       np.classList.remove('glitch-active', 'slide-in-right', 'slide-in-left');
       if(key) shown = { id:id, sig:key };
-      if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else if(key) rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN); }
+      if(window.rudyPerfNote){ rudyPerfNote('build', performance.now() - c0); if(ready) rudyPerfNote('ready', 1); else if(key) rudyPerfWhy(whyNot(w, was, key)); rudyPerfSlide(IN, id); }
       var done = false;
       np.style.position = 'relative'; np.style.zIndex = '1';                 // over the page that leaves, as before
       np.style.transformOrigin = '50% ' + Math.round(vh / 2 - at.top) + 'px'; pg.style.transformOrigin = '50% ' + Math.round(vh / 2 - r.top) + 'px';
